@@ -1,0 +1,1729 @@
+# docs/openapi.yaml  ← SINGLE SOURCE OF TRUTH
+#
+# VATBuild v1 REST API specification.
+#
+# ── Keeping this spec in sync ─────────────────────────────────────────────────
+# This file is the machine-readable contract for /api/v1/. Whenever you change
+# a v1 route schema, update this file too:
+#
+#   • New or renamed request field?  → update the matching schema under
+#     components/schemas/ (e.g. CheckLineItemItem, InlineProjectContext).
+#   • New error code?               → add it to the relevant components/responses/
+#     entry and to the endpoint's responses section.
+#   • New endpoint or path?         → add a new path block under `paths:`.
+#
+# docs/public/openapi.yaml is a SYMLINK pointing to this file (../openapi.yaml).
+# Do NOT edit docs/public/openapi.yaml directly — always edit this file.
+# The validate-spec CI job diffs the two paths and fails if they ever diverge.
+#
+# Validate after every change:
+#   npx @redocly/cli lint docs/openapi.yaml
+#
+# The `validate-spec` CI workflow runs this check automatically on every push.
+# The Zod source of truth for POST /api/v1/check-line-item is:
+#   server/routes/v1/checkLineItem.schema.ts
+# ─────────────────────────────────────────────────────────────────────────────
+
+openapi: 3.1.0
+
+info:
+  title: VATBuild REST API
+  version: "1"
+  description: |
+    VATBuild's v1 REST API for UK construction VAT reclaim analysis, based on HMRC Notice 708 rules.
+
+    ## Authentication
+
+    Most endpoints require a **Bearer API key** (`Authorization: Bearer vb_live_<64hex>`)
+    or an authenticated **session cookie** (browser clients).
+
+    Endpoints that accept but do not require authentication (`GET /api/v1/reference/work-packages`)
+    are marked with an empty security override (`security: []`).
+
+    Fully public endpoints (`POST /api/v1/check-line-item`, `GET /api/v1/reference/routes`)
+    carry no security requirement.
+
+    ### Obtaining a Bearer API key
+
+    Keys can be obtained in three ways:
+
+    1. **MCP device-code flow (AI agents):** Call the `authenticate_account` MCP tool → receive
+       a `request_id` → poll `poll_authentication` every 3–5 s → when the user clicks the magic
+       link, the response contains `{ status: "ready", api_key }` → use `api_key` as the Bearer
+       token. Keys created this way carry all scopes.
+    2. **Account creation:** Call the `create_account` MCP tool → the `apiKey` field in the
+       response is immediately usable.
+    3. **Web app:** Copy from **Account → API Keys** in the VATBuild web app.
+
+    ## Scopes
+
+    API keys carry one or more of the following scopes:
+
+    | Scope | Required by |
+    |---|---|
+    | `projects:write` | `POST /api/v1/projects` |
+    | `projects:read` | `GET /api/v1/projects/:id/estimate` |
+    | `invoices:write` | `POST /api/v1/invoices`, `POST /api/v1/invoices/lock` |
+    | `jobs:read` | `GET /api/v1/jobs/:jobId` |
+
+    Session-authenticated principals implicitly hold all scopes.
+
+    `GET /api/v1/projects` and `GET /api/v1/projects/:id/line-items` require
+    authentication only — no additional scope claim is enforced for these read-only endpoints.
+
+    ## Response envelope
+
+    Every response uses one of two shapes — defined as reusable components:
+
+    ```json
+    { "ok": true,  "data": { ... } }          // OkEnvelope + endpoint-specific data
+    { "ok": false, "error": { "code": "...", "message": "..." } }  // ErrorEnvelope
+    ```
+
+    Machine clients should branch on `ok`, then on `error.code` for errors.
+    Error codes are stable within `/api/v1/` — they will not change without a version bump.
+
+    ## Rate limiting
+
+    Rate-limited endpoints return **HTTP 429** with a `Retry-After` header (seconds).
+
+    | Limiter | Applied to |
+    |---|---|
+    | `restComputeLimiter` | `POST /api/v1/check-line-item` |
+    | `v1WriteLimiter` | `POST /api/v1/projects`, `POST /api/v1/invoices` |
+    | `v1ActionLimiter` | All authenticated reads, `POST /api/v1/invoices/lock` |
+    | `publicScrapeLimiter` | `GET /api/v1/reference/*` |
+
+  contact:
+    name: VATBuild Support
+    url: https://vatbuild.com
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+
+servers:
+  - url: https://vatbuild.com
+    description: Production
+
+tags:
+  - name: Classification
+    description: Stateless VAT classification (no auth, no persistence)
+  - name: Projects
+    description: Project lifecycle management
+  - name: Invoices
+    description: Invoice submission and assessment locking
+  - name: Jobs
+    description: Async job status polling
+  - name: Reference
+    description: Read-only reference data for AI-agent discovery
+
+# ── Security schemes ──────────────────────────────────────────────────────────
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        API key in the format `vb_live_<64 hex characters>`.
+        Pass as `Authorization: Bearer vb_live_...`.
+        The key must carry the relevant scope for the endpoint being called.
+
+  # ── Shared response headers ─────────────────────────────────────────────────
+
+  headers:
+    RetryAfter:
+      description: Number of seconds to wait before retrying.
+      schema:
+        type: integer
+        example: 60
+
+  # ── Reusable schemas ────────────────────────────────────────────────────────
+
+  schemas:
+
+    # ── Envelope wrappers ───────────────────────────────────────────────────
+
+    OkEnvelope:
+      type: object
+      required: [ok]
+      description: |
+        Base shape for every successful response. Endpoint-specific responses
+        extend this via `allOf` and add a `data` property.
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+          description: Always `true` for a successful response.
+
+    ErrorEnvelope:
+      type: object
+      required: [ok, error]
+      description: |
+        Base shape for every error response. Endpoint-specific error schemas
+        extend this via `allOf` and narrow `error.code` to a specific enum value.
+        Machine clients should branch on `error.code` — values are stable within v1.
+      properties:
+        ok:
+          type: boolean
+          enum: [false]
+          description: Always `false` for an error response.
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Machine-readable error identifier. Stable within /api/v1/.
+            message:
+              type: string
+              description: |
+                Human-readable detail. For `INVALID_INPUT` this is a semicolon-separated
+                list of field-level Zod validation errors.
+
+    # ── Shared primitive types ───────────────────────────────────────────────
+
+    JobStatus:
+      type: string
+      enum: [queued, active, completed, failed]
+      description: |
+        Current state of an async extraction job.
+        - `queued` — waiting in the pg-boss queue.
+        - `active` — worker has picked it up and is running.
+        - `completed` — finished successfully; `data.result` is populated.
+        - `failed` — terminal failure; `data.error` is populated.
+
+    # ── Project context ─────────────────────────────────────────────────────
+
+    InlineProjectContext:
+      type: object
+      description: |
+        Human-readable project-setup inputs that feed `deriveClassificationContext()`.
+        Callers supply these fields rather than raw internal flags.
+      properties:
+        projectType:
+          type: string
+          description: |
+            Free-text project description / AI classification label.
+            Examples: "New build dwelling", "Residential conversion", "Renovation".
+          example: New build dwelling
+        newDwelling:
+          type: string
+          enum: [yes, no, Yes, No]
+          description: Whether this project produces a new dwelling (HMRC eligibility).
+          example: "yes"
+        buildingType:
+          type: string
+          description: |
+            Building classification — used to detect 431C conversion eligibility.
+            Examples: "barn conversion", "office conversion".
+          example: barn conversion
+        claimantRoute:
+          type: string
+          description: |
+            Claimant route from the project profile wizard.
+            Examples: "self_build_431nb", "self_build_431c", "developer",
+            "contractor", "self_build_standard", "self_build_reduced".
+          example: self_build_431nb
+
+    # ── Check line item ─────────────────────────────────────────────────────
+
+    CheckLineItemItem:
+      type: object
+      description: Fields of the invoice line item to classify.
+      properties:
+        lineText:
+          type: string
+          default: ""
+          description: Human-readable description of the line item.
+          example: Structural brickwork and blockwork
+        netAmount:
+          type: string
+          default: "0"
+          description: Net amount (ex-VAT) as a decimal string.
+          example: "1000.00"
+        vatCharged:
+          type: string
+          default: "0"
+          description: VAT charged as a decimal string.
+          example: "200.00"
+        supplyType:
+          type: [string, "null"]
+          description: |
+            Nature of supply from the AI extraction.
+            One of: `materials`, `labour`, `subcontractor`, `supply_and_install`,
+            `installation_service`, `professional_services`. Null = unknown.
+          example: labour
+        identifierName:
+          type: [string, "null"]
+          description: |
+            Taxonomy identifier name as matched by the AI.
+            Used for VAT rate matrix lookup. Null = no match.
+          example: Structural works
+        vatComplexTypeHint:
+          type: [string, "null"]
+          description: |
+            Complex-VAT type hint set by the AI or a prior classification.
+            e.g. `esm_install`, `scaffolding`, `fitted_furniture`. Null = none.
+        esmStatus:
+          type: [string, "null"]
+          description: |
+            ESM status from the AI. One of: `qualifying_esm`, `ancillary_to_esm`, or null.
+        relation:
+          type: [string, "null"]
+          description: |
+            AI relation label. `"Likely not claimable"` marks an item as soft-excluded.
+        confirmedAnswer:
+          oneOf:
+            - type: boolean
+            - type: string
+            - type: "null"
+          description: |
+            Confirmed answer to a complex-VAT question.
+            `true`/`false` for yes/no, or a string third-option such as
+            `"supply_only"` or `"construction"`.
+        esmInvoiceCtx:
+          type: boolean
+          default: false
+          description: |
+            Invoice-level ESM context: `true` when the invoice contains ≥1 ESM install line.
+            Defaults to `false` (safe — no injection without explicit opt-in).
+        saiInvoiceCtx:
+          type: boolean
+          default: false
+          description: |
+            Invoice-level supply-and-install context: `true` when the invoice contains ≥1
+            non-ESM install line on a 431NB/431C project.
+
+    ClassificationContext:
+      type: object
+      description: |
+        Derived VAT treatment context returned by the estimate endpoints.
+        Computed from InlineProjectContext inputs via `deriveClassificationContext()`.
+      required:
+        - isHmrcEligible
+        - isConversion
+        - isDeveloper
+        - isContractor
+        - isNonSchemeSelfBuild
+        - claimantRoute
+        - expectedServiceRate
+      properties:
+        isHmrcEligible:
+          type: boolean
+          description: Project uses the 431NB or 431C HMRC self-build refund scheme.
+        isConversion:
+          type: boolean
+          description: 431C conversion specifically (non-residential → residential).
+        isDeveloper:
+          type: boolean
+          description: Developer input-tax recovery route (VAT return, not 431 form).
+        isContractor:
+          type: boolean
+          description: Contractor input-tax recovery route (VAT return, not 431 form).
+        isNonSchemeSelfBuild:
+          type: boolean
+          description: |
+            Self-builder route via `self_build_standard` or `self_build_reduced` —
+            NOT an HMRC 431NB/431C claim scheme.
+        claimantRoute:
+          type: string
+          description: Raw claimantRoute string from the project profile.
+        expectedServiceRate:
+          type: [integer, "null"]
+          enum: [0, 5, 20, null]
+          description: |
+            VAT rate (%) that qualifying contractor services should be charged at:
+            - `0` — 431NB new build (zero-rated qualifying construction services)
+            - `5` — 431C conversion / self_build_reduced (reduced rate at source)
+            - `20` — self_build_standard (renovation/extension, no relief scheme)
+            - `null` — Developer / Contractor routes (concept does not apply)
+        matrixRate:
+          type: [number, "null"]
+          description: |
+            Per-item rate from the VAT rate matrix resolved for the identifier × route combination.
+            Overrides `expectedServiceRate` when present. Absent = no matrix entry.
+
+    VatOutcome:
+      type: object
+      required: [claimRoute, claimantReclaimBasis, supplierInvoiceRate, reviewStatus, noActionNote, firedRuleId]
+      description: Raw VAT routing outcome from the classification engine.
+      properties:
+        claimRoute:
+          type: string
+          enum:
+            - hmrc_refund
+            - input_tax
+            - zero_at_source
+            - reduced_at_source
+            - supplier_correction
+            - undercharged_vat
+            - not_reclaimable
+            - input_tax_blocked
+            - full_hmrc_refund
+            - esm_zero_rate
+            - split_required
+            - reverse_charge_cis
+            - outside_scope
+            - pending
+            - pending_complex_answer
+          description: VAT routing outcome for this line item.
+        claimantReclaimBasis:
+          type: [string, "null"]
+          description: Basis rate (%) on which the claimant reclaims, as a string. e.g. "20", "5".
+        supplierInvoiceRate:
+          type: [string, "null"]
+          description: Rate (%) the supplier should have charged on the invoice. e.g. "0", "5".
+        reviewStatus:
+          type: string
+          enum: [pending, approved, no_action]
+          description: Current review status of the classification.
+        noActionNote:
+          type: [string, "null"]
+          description: Explanatory note when no user action is needed (e.g. for zero_at_source items).
+        firedRuleId:
+          type: string
+          description: |
+            Stable opaque identifier of the rule that produced this outcome.
+            The same rule always returns the same value, but the format is not
+            meaningful externally — do not parse or pattern-match it. Branch on
+            equality only (e.g. to deduplicate advisory signals).
+          example: "rule_a8f3c2d1e4b7f209"
+
+    RuleEntry:
+      type: object
+      required: [label, noticeRef, explanation]
+      description: Human-readable rule entry from the VAT rule registry.
+      properties:
+        label:
+          type: string
+          description: Short human-readable label for the rule.
+          example: "431NB qualifying service — zero-rated"
+        noticeRef:
+          type: string
+          description: HMRC Notice / legislative reference. Empty string if none.
+          example: "Notice 708 s3.1"
+        explanation:
+          type: string
+          description: One-sentence explanation of why this rule fired.
+
+    CheckLineItemResponse:
+      description: |
+        Successful response from `POST /api/v1/check-line-item`.
+        Machine clients may branch on `data.outcome.claimRoute` and `data.firedRuleId`.
+        Both fields are stable within /api/v1/ — they will not change without a version bump.
+      allOf:
+        - $ref: "#/components/schemas/OkEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [outcome, reclaimAmount, firedRuleId, rule]
+              properties:
+                outcome:
+                  $ref: "#/components/schemas/VatOutcome"
+                reclaimAmount:
+                  type: string
+                  description: Estimated reclaimable amount as a decimal string.
+                  example: "0.00"
+                firedRuleId:
+                  type: string
+                  description: |
+                    Stable opaque identifier of the rule that produced this outcome.
+                    The same rule always returns the same value across requests and
+                    deployments, but the format is not meaningful externally — do not
+                    parse or pattern-match it. Branch on equality only.
+                  example: "rule_a8f3c2d1e4b7f209"
+                advisoryRuleIds:
+                  type: array
+                  items:
+                    type: string
+                  description: |
+                    Opaque identifiers for advisory conditions that apply to this item
+                    but do not override the primary `firedRuleId` routing outcome.
+                    Currently emitted when the effective VAT rate falls outside the
+                    valid UK bands (0%, 5%, 20%). Absent when no advisory conditions apply.
+                rule:
+                  $ref: "#/components/schemas/RuleEntry"
+
+    ProjectSummary:
+      type: object
+      required: [projectId, name, journeyStatus, journeyStage, profileConfirmed, eligibleReclaim, netSpend, readinessScore, createdAt]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        claimantRoute:
+          type: [string, "null"]
+          description: VAT reclaim route for this project.
+        journeyStatus:
+          type: string
+          description: Raw DB enum value for the project workflow state (active, complete, archived).
+        journeyStage:
+          type: string
+          enum: [profile_setup, invoice_review, complete, archived]
+          description: >
+            Computed four-value journey stage. Splits the raw "active" DB status into
+            "profile_setup" (profile not yet confirmed) and "invoice_review" (profile confirmed,
+            invoices can be uploaded and reviewed). Use this field instead of deriving the stage
+            from journeyStatus + profileConfirmed yourself.
+        profileConfirmed:
+          type: boolean
+          description: Whether the project profile has been confirmed by the user.
+        eligibleReclaim:
+          type: [string, "null"]
+          description: Total eligible VAT reclaim amount as a decimal string.
+        netSpend:
+          type: [string, "null"]
+          description: Total net spend across all invoices as a decimal string.
+        readinessScore:
+          type: [number, "null"]
+          description: Percentage readiness score (0–100).
+        createdAt:
+          type: [string, "null"]
+          format: date-time
+
+    LineItem:
+      type: object
+      required: [lineItemId, reviewStatus, crossItemContextRequired]
+      properties:
+        lineItemId:
+          type: string
+          format: uuid
+        description:
+          type: [string, "null"]
+          description: Invoice line text.
+        category:
+          type: [string, "null"]
+          description: Taxonomy identifier name matched by the AI.
+        vatCharged:
+          type: [string, "null"]
+          description: VAT charged on this line as a decimal string.
+        reclaimAmount:
+          type: [string, "null"]
+          description: Reclaimable amount for this line as a decimal string.
+        claimable:
+          type: [boolean, "null"]
+          description: Whether this item is claimable.
+        reviewStatus:
+          type: string
+          enum: [pending, approved]
+          description: Current review status.
+        vatComplexType:
+          type: [string, "null"]
+          description: Complex-VAT type tag (e.g. `esm_install`, `scaffolding`).
+        crossItemContextRequired:
+          type: boolean
+          description: |
+            True when `vatComplexType` is `esm_install` or `supply_and_install`,
+            meaning invoice-level context is needed for accurate classification.
+
+    WorkPackageLite:
+      type: object
+      description: |
+        Lite (discovery-only) view of the work-package library.
+        Returned for anonymous callers or users without a paid plan.
+      required: [libraryType, totalPackages, categories, note]
+      properties:
+        libraryType:
+          type: string
+          enum: [new_build, conversion, renovation]
+        totalPackages:
+          type: integer
+        categories:
+          type: array
+          items:
+            type: object
+            required: [heading, count]
+            properties:
+              heading:
+                type: string
+              count:
+                type: integer
+        note:
+          type: string
+          example: "Full package detail (VAT treatment, claim route, HMRC guidance) requires a paid plan."
+
+    WorkPackageFull:
+      type: object
+      description: |
+        Full work-package entry. Returned only for users with a paid plan and active subscription.
+      required: [ref, categoryHeading, name]
+      properties:
+        ref:
+          type: string
+          description: Unique package reference code.
+        categoryHeading:
+          type: string
+        name:
+          type: string
+        scope:
+          type: [string, "null"]
+        alwaysPresent:
+          type: [boolean, "null"]
+        vatNote:
+          type: [string, "null"]
+        category:
+          type: [string, "null"]
+        procurementCategory:
+          type: [string, "null"]
+        vatTreatment:
+          type: [string, "null"]
+        claimRoute:
+          type: [string, "null"]
+        isSupplyAndInstall:
+          type: [boolean, "null"]
+        isEsm:
+          type: [boolean, "null"]
+        isScaffolding:
+          type: [boolean, "null"]
+        isPotentialEsm:
+          type: [boolean, "null"]
+        isCarpetFlooring:
+          type: [boolean, "null"]
+        isSoftLandscaping:
+          type: [boolean, "null"]
+        isNonQualifyingFittedFurniture:
+          type: [boolean, "null"]
+        isNonQualifyingAppliance:
+          type: [boolean, "null"]
+        isProfessionalFees:
+          type: [boolean, "null"]
+        isDryPlantHire:
+          type: [boolean, "null"]
+        isPlanningConditional:
+          type: [boolean, "null"]
+        isGarageOutbuilding:
+          type: [boolean, "null"]
+        vatComplex:
+          type: [boolean, "null"]
+        splitRole:
+          type: [string, "null"]
+
+    ClaimantRoute:
+      type: object
+      description: Claimant-route configuration entry.
+      required: [key, label, summaryTabLabel, isHmrcClaimScheme, allowedClaimRouteOutcomes, checklistKeys]
+      properties:
+        key:
+          type: string
+          description: Unique route identifier (e.g. `self_build_431nb`).
+        label:
+          type: string
+          description: Human-readable route label.
+        summaryTabLabel:
+          type: string
+          description: Label used in the project summary tab.
+        isHmrcClaimScheme:
+          type: boolean
+          description: Whether this route uses the HMRC 431 form scheme.
+        allowedClaimRouteOutcomes:
+          type: array
+          items:
+            type: string
+          description: Claim-route outcome values permitted for this claimant route.
+        checklistKeys:
+          type: array
+          items:
+            type: string
+          description: Pre-claim checklist item keys for this route.
+
+    # ── Named error schemas ──────────────────────────────────────────────────
+    # Each uses allOf to compose with ErrorEnvelope (shared ok/error shape)
+    # and then narrows the error.code to a specific enum value.
+
+    ErrorInvalidInput:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [INVALID_INPUT]
+                message:
+                  type: string
+                  description: Semicolon-separated list of field-level Zod validation errors.
+                  example: "item.netAmount: Expected string, received number"
+
+    ErrorServiceUnavailable:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [SERVICE_UNAVAILABLE]
+                message:
+                  type: string
+                  example: "Server is still initialising — matrix cache not ready. Retry in 5 seconds."
+
+    ErrorRateLimited:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [RATE_LIMITED]
+                message:
+                  type: string
+                  example: "Too many requests. Please retry after the Retry-After interval."
+
+    ErrorCheckLineItemRateLimited:
+      description: |
+        Rate-limit response for `POST /api/v1/check-line-item`.
+        The free daily cap has been reached. `error.detail.upgradeUrl` links to the upgrade
+        page; `error.detail.retryAfterSecs` indicates when the cap resets.
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              required: [code, message, detail]
+              properties:
+                code:
+                  type: string
+                  enum: [RATE_LIMITED]
+                message:
+                  type: string
+                  example: "Daily classification limit reached. Upgrade to continue."
+                detail:
+                  type: object
+                  required: [upgradeUrl, retryAfterSecs]
+                  properties:
+                    upgradeUrl:
+                      type: string
+                      format: uri
+                      description: URL of the upgrade/pricing page.
+                      example: "https://vatbuild.com/pricing"
+                    retryAfterSecs:
+                      type: integer
+                      description: Seconds until the daily cap resets.
+                      example: 3600
+
+    ErrorQuotaExceeded:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [limit, used]
+              properties:
+                code:
+                  type: string
+                  enum: [QUOTA_EXCEEDED]
+                message:
+                  type: string
+                  example: "Daily extraction quota of 200 reached for this organisation. Resets at UTC midnight."
+                limit:
+                  type: integer
+                  description: Effective daily quota limit for this organisation.
+                  example: 200
+                used:
+                  type: integer
+                  description: Number of extractions already used today.
+                  example: 200
+
+    ErrorAssessmentNotConfirmed:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [assessmentStatus]
+              properties:
+                code:
+                  type: string
+                  enum: [ASSESSMENT_NOT_CONFIRMED]
+                message:
+                  type: string
+                  example: "Invoice upload is not permitted until the project assessment is confirmed."
+                assessmentStatus:
+                  type: string
+                  description: Current assessment status.
+                  example: questionnaire_required
+
+    ErrorAssessmentNotReady:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [assessmentStatus]
+              properties:
+                code:
+                  type: string
+                  enum: [ASSESSMENT_NOT_READY]
+                assessmentStatus:
+                  type: string
+
+    ErrorLineItemsNotReviewed:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [pendingCount]
+              properties:
+                code:
+                  type: string
+                  enum: [LINE_ITEMS_NOT_REVIEWED]
+                message:
+                  type: string
+                  example: "3 line item(s) still require review before locking."
+                pendingCount:
+                  type: integer
+                  description: Number of line items with reviewStatus = pending.
+                  example: 3
+
+    ErrorAlreadyLocked:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          required: [error]
+          properties:
+            error:
+              type: object
+              required: [lockedAt, lockedBy]
+              properties:
+                code:
+                  type: string
+                  enum: [ALREADY_LOCKED]
+                message:
+                  type: string
+                  example: "Assessment is already locked."
+                lockedAt:
+                  type: [string, "null"]
+                  format: date-time
+                lockedBy:
+                  type: [string, "null"]
+                  description: User ID or API key ID of the principal that locked the assessment.
+
+    ErrorNotFound:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [NOT_FOUND]
+                message:
+                  type: string
+                  example: "Project not found"
+
+    ErrorAccessDenied:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [ACCESS_DENIED]
+                message:
+                  type: string
+                  example: "Access denied"
+
+    ErrorNoOrg:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [NO_ORG]
+                message:
+                  type: string
+                  example: "No active organisation found for this account. Complete registration first."
+
+    ErrorInternal:
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [INTERNAL_ERROR]
+                message:
+                  type: string
+                  example: "An internal error occurred"
+
+  # ── Reusable responses ──────────────────────────────────────────────────────
+
+  responses:
+    InvalidInput:
+      description: Request validation failed. Body contains a list of Zod field errors.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorInvalidInput"
+
+    RateLimited:
+      description: Per-IP or per-key rate limit exceeded.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorRateLimited"
+
+    CheckLineItemRateLimited:
+      description: |
+        Daily classification cap exceeded for `POST /api/v1/check-line-item`.
+        `error.detail.upgradeUrl` links to the pricing page.
+        `error.detail.retryAfterSecs` is the number of seconds until the cap resets.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorCheckLineItemRateLimited"
+
+    NotFound:
+      description: Resource not found or cross-tenant existence hiding.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorNotFound"
+
+    AccessDenied:
+      description: Authenticated but insufficient scope.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorAccessDenied"
+
+    InternalError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorInternal"
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+
+paths:
+
+  /api/v1/check-line-item:
+    post:
+      operationId: checkLineItem
+      tags: [Classification]
+      summary: Classify a single invoice line item (no auth, no persistence)
+      description: |
+        Stateless endpoint that classifies a single construction invoice line item
+        against inline project-context inputs and returns the VAT routing outcome
+        with a human-readable rule explanation.
+
+        No authentication required. No data is persisted.
+        Safe to call speculatively and in batch pipelines that manage their own persistence.
+
+        Rate limited by `restComputeLimiter` (per IP).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [context, item]
+              properties:
+                context:
+                  $ref: "#/components/schemas/InlineProjectContext"
+                item:
+                  $ref: "#/components/schemas/CheckLineItemItem"
+            example:
+              context:
+                projectType: New build dwelling
+                newDwelling: "yes"
+                claimantRoute: self_build_431nb
+              item:
+                lineText: Structural brickwork and blockwork
+                netAmount: "5000.00"
+                vatCharged: "0.00"
+                supplyType: labour
+                identifierName: Structural works
+      responses:
+        "200":
+          description: Classification result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckLineItemResponse"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "429":
+          $ref: "#/components/responses/CheckLineItemRateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: |
+            Server still initialising (matrix cache not ready).
+            Retry after the number of seconds in the `Retry-After` header.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorServiceUnavailable"
+
+  /api/v1/projects:
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Create a project
+      description: |
+        Creates a new project for the authenticated user's organisation
+        and derives a VAT treatment estimate synchronously.
+
+        Optionally accepts a `document` object to enqueue a VAT extraction job immediately.
+        When `document` is supplied the response includes `jobId` for polling via
+        `GET /api/v1/jobs/:jobId`.
+
+        **Scope required:** `projects:write`.
+        A Bearer key missing this scope receives `403 ACCESS_DENIED`.
+
+        Rate limited by `v1WriteLimiter`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/InlineProjectContext"
+                - type: object
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      description: Human-readable project name.
+                      example: Oak Lane New Build
+                    document:
+                      type: object
+                      description: |
+                        Optional document to enqueue for VAT extraction analysis.
+                        When supplied the response includes `jobId`.
+                        `filename` must contain only letters, digits, dots, hyphens,
+                        and underscores — no path separators or traversal sequences.
+                      required: [filename, originalName]
+                      properties:
+                        filename:
+                          type: string
+                          pattern: "^[A-Za-z0-9._-]+$"
+                          description: Bare filename for the invoice file — letters, digits, dots, hyphens, and underscores only; no path separators or slashes.
+                          example: invoice-001.pdf
+                        originalName:
+                          type: string
+                          minLength: 1
+                          description: Human-readable file name.
+                          example: invoice-001.pdf
+                        mimeType:
+                          type: string
+                          description: MIME type of the file.
+                          example: application/pdf
+            example:
+              name: Oak Lane New Build
+              projectType: New build dwelling
+              newDwelling: "yes"
+              claimantRoute: self_build_431nb
+      responses:
+        "201":
+          description: Project created.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [project, estimate]
+                        properties:
+                          project:
+                            type: object
+                            required: [id, name, orgId, status, createdAt]
+                            properties:
+                              id:
+                                type: string
+                                format: uuid
+                              name:
+                                type: string
+                              orgId:
+                                type: string
+                                format: uuid
+                              status:
+                                type: [string, "null"]
+                              createdAt:
+                                type: [string, "null"]
+                                format: date-time
+                          estimate:
+                            $ref: "#/components/schemas/ClassificationContext"
+                          jobId:
+                            type: string
+                            format: uuid
+                            description: |
+                              Present only when a `document` was supplied.
+                              Poll `GET /api/v1/jobs/:jobId` for extraction status.
+        "400":
+          description: Validation error or no active organisation.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorInvalidInput"
+                  - $ref: "#/components/schemas/ErrorNoOrg"
+        "403":
+          description: Insufficient scope (`projects:write` required for Bearer keys).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorAccessDenied"
+        "429":
+          description: Rate limited or daily extraction quota exceeded (when `document` supplied).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorRateLimited"
+                  - $ref: "#/components/schemas/ErrorQuotaExceeded"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List all projects in the organisation
+      description: |
+        Returns all projects belonging to the authenticated user's organisation.
+        No scope claim is required beyond authentication.
+        Rate limited by `v1ActionLimiter`.
+
+        Use `?outstandingActionsOnly=true` to filter to projects that have at least one
+        VAT Actions badge with `status === "action"`, so agents can prioritise which
+        projects still need attention without parsing the full list locally.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: outstandingActionsOnly
+          required: false
+          schema:
+            type: boolean
+          description: |
+            When `true`, only projects with at least one `vatActions` badge whose
+            `status` is `"action"` are returned. Projects that are fully up to date
+            (all badges `"done"` or `"not_started"`) are excluded.
+        - in: query
+          name: journeyStatus
+          required: false
+          schema:
+            type: string
+            enum: [profile_setup, invoice_review, complete, archived]
+          description: |
+            Filter to projects at a specific journey stage.
+
+            | Value | Meaning |
+            |---|---|
+            | `profile_setup` | Profile not yet confirmed by the user. Project is still in the setup wizard. |
+            | `invoice_review` | Profile confirmed; invoices can be uploaded and reviewed. |
+            | `complete` | Project has been marked complete. |
+            | `archived` | Project has been archived. |
+
+            Combines with `outstandingActionsOnly` and `minReadinessScore` using AND logic.
+        - in: query
+          name: minReadinessScore
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100
+          description: |
+            Exclude projects whose `readinessScore` is below this threshold.
+            Projects with a `null` readiness score are also excluded when this
+            filter is set. Useful for focusing on projects closest to HMRC
+            submission readiness.
+      responses:
+        "200":
+          description: List of project summaries.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [projects]
+                        properties:
+                          projects:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/ProjectSummary"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/projects/{id}/estimate:
+    get:
+      operationId: getProjectEstimate
+      tags: [Projects]
+      summary: Derive VAT treatment estimate for an existing project
+      description: |
+        Returns the derived `ClassificationContext` for an existing project using
+        its stored profile fields.
+
+        **Scope required:** `projects:read`.
+        A Bearer key missing this scope receives `403 ACCESS_DENIED`.
+
+        Cross-tenant access is silently hidden as `404 NOT_FOUND`.
+        Rate limited by `v1ActionLimiter`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Project UUID.
+      responses:
+        "200":
+          description: Derived VAT estimate.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [projectId, estimate]
+                        properties:
+                          projectId:
+                            type: string
+                            format: uuid
+                          estimate:
+                            $ref: "#/components/schemas/ClassificationContext"
+        "403":
+          $ref: "#/components/responses/AccessDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/projects/{id}/line-items:
+    get:
+      operationId: listLineItems
+      tags: [Projects]
+      summary: List classified invoice line items for a project
+      description: |
+        Returns a paginated list of classified invoice line items for a project.
+
+        **Scope:** authentication only — no additional scope claim is enforced by the
+        current implementation (mirrors the `list_line_items` MCP tool). Session
+        principals hold all scopes implicitly; Bearer callers need no explicit scope claim
+        for this read-only endpoint.
+
+        Cross-tenant access is silently hidden as `404 NOT_FOUND`.
+        Rate limited by `v1ActionLimiter`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Project UUID.
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, approved, all]
+            default: all
+          description: Filter by review status.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+          description: Page size.
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Pagination offset.
+      responses:
+        "200":
+          description: Paginated line items.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [items, total, offset, limit]
+                        properties:
+                          items:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/LineItem"
+                          total:
+                            type: integer
+                            description: Total number of items matching the filter.
+                          offset:
+                            type: integer
+                          limit:
+                            type: integer
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/invoices:
+    post:
+      operationId: submitInvoice
+      tags: [Invoices]
+      summary: Submit an invoice for VAT extraction analysis
+      description: |
+        Enqueues an invoice file for async VAT extraction and classification.
+        Returns a `jobId` to poll via `GET /api/v1/jobs/:jobId`.
+
+        **Phase gate:** the project's assessment must be in `assessment_ready` status.
+        Any other status returns `409 ASSESSMENT_NOT_CONFIRMED`.
+
+        **Daily quota:** each organisation has a per-day extraction limit
+        (free: 25, paid: 200). Exceeding it returns `429 QUOTA_EXCEEDED`.
+
+        `filename` must match `^[A-Za-z0-9._-]+$` (no path separators or traversal sequences).
+
+        **Scope required:** `invoices:write`.
+        Cross-tenant access is silently hidden as `404 NOT_FOUND`.
+        Rate limited by `v1WriteLimiter`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId, filename, originalName]
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                  description: Target project UUID.
+                filename:
+                  type: string
+                  pattern: "^[A-Za-z0-9._-]+$"
+                  minLength: 1
+                  description: Bare filename for the invoice file — letters, digits, dots, hyphens, and underscores only; no path separators or slashes.
+                  example: invoice-001.pdf
+                originalName:
+                  type: string
+                  minLength: 1
+                  description: Human-readable file name shown in the UI.
+                  example: invoice-001.pdf
+                mimeType:
+                  type: string
+                  description: MIME type of the file.
+                  example: application/pdf
+            example:
+              projectId: 550e8400-e29b-41d4-a716-446655440000
+              filename: invoice-001.pdf
+              originalName: invoice-001.pdf
+              mimeType: application/pdf
+      responses:
+        "201":
+          description: Invoice accepted and extraction job enqueued.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [documentId, projectId, jobId]
+                        properties:
+                          documentId:
+                            type: string
+                            format: uuid
+                            description: ID of the newly-created document record.
+                          projectId:
+                            type: string
+                            format: uuid
+                          jobId:
+                            type: string
+                            format: uuid
+                            description: Poll this via `GET /api/v1/jobs/:jobId`.
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "403":
+          $ref: "#/components/responses/AccessDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Phase-gate precondition not met — assessment not in `assessment_ready` status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorAssessmentNotConfirmed"
+        "429":
+          description: Rate limited or daily extraction quota exceeded.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorRateLimited"
+                  - $ref: "#/components/schemas/ErrorQuotaExceeded"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/invoices/lock:
+    post:
+      operationId: lockAssessment
+      tags: [Invoices]
+      summary: Lock the assessment once all line items are reviewed
+      description: |
+        Locks the project's assessment, preventing further invoice submissions.
+
+        **Preconditions (checked in order):**
+        1. Assessment must be in `assessment_ready` status → `409 ASSESSMENT_NOT_READY`
+        2. No line items with `reviewStatus = pending` → `409 LINE_ITEMS_NOT_REVIEWED`
+        3. Assessment must not already be locked → `409 ALREADY_LOCKED`
+
+        The actor recorded in `lockedBy` is the API key ID for Bearer callers,
+        or the user ID for session callers.
+
+        **Scope required:** `invoices:write`.
+        Cross-tenant access is silently hidden as `404 NOT_FOUND`.
+        Rate limited by `v1ActionLimiter`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId]
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                  description: Project UUID to lock.
+            example:
+              projectId: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        "200":
+          description: Assessment successfully locked.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [assessmentId, projectId, lockedAt, lockedBy]
+                        properties:
+                          assessmentId:
+                            type: string
+                            format: uuid
+                          projectId:
+                            type: string
+                            format: uuid
+                          lockedAt:
+                            type: [string, "null"]
+                            format: date-time
+                          lockedBy:
+                            type: [string, "null"]
+                            description: User ID or API key ID of the locking principal.
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "403":
+          $ref: "#/components/responses/AccessDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Precondition not met.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/ErrorAssessmentNotReady"
+                  - $ref: "#/components/schemas/ErrorLineItemsNotReviewed"
+                  - $ref: "#/components/schemas/ErrorAlreadyLocked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/jobs/{jobId}:
+    get:
+      operationId: getJob
+      tags: [Jobs]
+      summary: Poll an async extraction job
+      description: |
+        Returns the current status and progress of an async document extraction job.
+
+        **Job statuses** (see `JobStatus` schema):
+        - `queued` — waiting in the pg-boss queue.
+        - `active` — running; `data.progress` is included when available.
+        - `completed` — finished successfully; `data.result` is included.
+        - `failed` — terminal failure; `data.error` is included.
+
+        Cross-tenant access (job belongs to a project the caller cannot access) is
+        silently hidden as `404 NOT_FOUND`.
+
+        **Scope required:** `jobs:read`.
+        Rate limited by `v1ActionLimiter`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Job UUID returned by `POST /api/v1/invoices` or `POST /api/v1/projects`.
+      responses:
+        "200":
+          description: Job status and optional progress or result.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [jobId, status, projectId]
+                        properties:
+                          jobId:
+                            type: string
+                            format: uuid
+                          status:
+                            $ref: "#/components/schemas/JobStatus"
+                          projectId:
+                            type: string
+                            format: uuid
+                          progress:
+                            type: object
+                            description: Present only for `active` jobs (when available from the worker).
+                            required: [batchId, completed, total, currentDocument]
+                            properties:
+                              batchId:
+                                type: string
+                                format: uuid
+                              completed:
+                                type: integer
+                              total:
+                                type: integer
+                              currentDocument:
+                                type: string
+                          result:
+                            description: |
+                              Present only for `completed` jobs.
+                              Shape is determined by the extraction worker output.
+                          error:
+                            type: object
+                            description: Present only for `failed` jobs.
+                            properties:
+                              code:
+                                type: string
+                              message:
+                                type: string
+        "403":
+          $ref: "#/components/responses/AccessDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          description: |
+            Job queue schema not yet initialised (server starting up). Retry shortly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorServiceUnavailable"
+
+  /api/v1/reference/routes:
+    get:
+      operationId: listClaimantRoutes
+      tags: [Reference]
+      summary: List all claimant-route configurations
+      description: |
+        Returns all claimant-route configs from the CLAIMANT_ROUTES registry.
+        Fully public — no authentication required, no entitlement gate.
+        Cached publicly for 1 hour (`Cache-Control: public, max-age=3600`).
+        Rate limited by `publicScrapeLimiter`.
+      security: []
+      responses:
+        "200":
+          description: List of claimant-route configurations.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: "public, max-age=3600"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/ClaimantRoute"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/reference/work-packages:
+    get:
+      operationId: listWorkPackages
+      tags: [Reference]
+      summary: List work-package library (lite or full depending on entitlement)
+      description: |
+        Returns the base work-package library. The response tier depends on
+        the caller's plan entitlement:
+
+        - **Not entitled** (anonymous, free plan, or no active subscription) →
+          **Lite** response: category headings and counts only.
+          `Cache-Control: public, max-age=3600` (CDN-cacheable).
+
+        - **Entitled** (paid plan + active subscription) →
+          **Full** response: complete package detail including VAT treatment,
+          claim route, and HMRC guidance.
+          `Cache-Control: private, max-age=300` (must not land in a shared cache).
+
+        Authentication is optional. An anonymous caller always receives lite.
+        A Bearer API key is accepted; entitlement is evaluated on the key-owner's plan.
+
+        Rate limited by `publicScrapeLimiter`.
+
+        **Note:** this endpoint returns **base constants only** — never org-specific
+        library overrides (which would constitute a cross-tenant data leak).
+      security: []
+      parameters:
+        - name: libraryType
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [new_build, conversion, renovation]
+          description: Which work-package library to return.
+      responses:
+        "200":
+          description: Work-package library (lite or full depending on entitlement).
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              examples:
+                lite:
+                  value: "public, max-age=3600"
+                full:
+                  value: "private, max-age=300"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/OkEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        oneOf:
+                          - $ref: "#/components/schemas/WorkPackageLite"
+                          - type: array
+                            items:
+                              $ref: "#/components/schemas/WorkPackageFull"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
