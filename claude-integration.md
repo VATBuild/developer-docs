@@ -13,33 +13,55 @@ API key.
 ## Contents
 
 1. [Getting an API key](#getting-an-api-key)
-2. [Claude Desktop](#claude-desktop)
-3. [Cursor](#cursor)
-4. [Zed](#zed)
-5. [Canonical agent workflow](#canonical-agent-workflow)
-6. [Available tools](#available-tools)
-7. [Scopes reference](#scopes-reference)
-8. [Rate limits](#rate-limits)
-9. [OAuth / PKCE alternative](#oauth--pkce-alternative)
+2. [OAuth / PKCE](#oauth--pkce-alternative)
+3. [Claude Desktop](#claude-desktop)
+4. [Cursor](#cursor)
+5. [Zed](#zed)
+6. [Canonical agent workflow](#canonical-agent-workflow)
+7. [Available tools](#available-tools)
+8. [Scopes reference](#scopes-reference)
+9. [Rate limits](#rate-limits)
 10. [Troubleshooting](#troubleshooting)
 
 ---
 
 ## Getting an API key
 
-**Option A — Register via MCP (zero-click):**  
-Call `create_account` with no auth header. The tool returns a `vb_live_...` API key
-immediately and creates a free VATBuild account. Copy the key and add it to your
-client config.
+**Option A — OAuth 2.1 with PKCE (recommended):**  
+VATBuild supports OAuth 2.1 with PKCE. Claude and other MCP clients that implement
+RFC 9728 auto-discover the auth endpoints and drive the PKCE flow — no static key
+required. See [OAuth / PKCE](#oauth--pkce-alternative) for discovery URLs and the
+full PKCE parameter reference.
 
-**Option B — Web dashboard:**  
+**Option B — Web dashboard (bearer key):**  
 Log in at [vatbuild.com](https://vatbuild.com), navigate to **Settings → API Keys**,
 and create a key. Tick the scopes you need (see [Scopes reference](#scopes-reference)).
 Keys are shown only once — copy and store them securely.
 
-**Option C — Existing account, forgotten key:**  
-Call `authenticate_account` with your email address. A fresh key is returned and a
-sign-in link is sent to your inbox.
+**Option C — Device-code flow via MCP (new or existing account):**  
+`create_account` and `authenticate_account` are public tools (no key required).
+
+> **Note for Claude Desktop and other session MCP clients:** Session clients can complete the `initialize` handshake without credentials and call `check_line_item` with no key. Auth is enforced per-tool: calling a gated tool without a key returns HTTP 200 with a `registration_required` payload; calling one with an invalid, expired, or revoked Bearer token returns HTTP 401 with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728), triggering OAuth discovery. A key is needed only to use the project tools. Option C (device-code flow) is available to all callers including session clients.
+
+- **New account:** Call `create_account` — VATBuild sends a confirmation email. **No API key
+  is returned and no account is created until the user clicks the link.** Once confirmed,
+  call `authenticate_account` to begin the device-code flow.
+- **Existing account:** Call `authenticate_account` directly with your email address.
+
+Both paths complete the same way: `authenticate_account` returns a `user_code` and
+`request_id`. Display the `user_code` to the user, ask them to check their email and
+click "Approve API access", then poll `poll_authentication` with the `request_id`
+every 3–5 seconds. Once approved, the tool returns `{ status: "ready", api_key,
+setup_instructions }` — display the key to the user and direct them to paste it into
+their Claude Desktop (or Cursor/Zed) config file using the `setup_instructions`
+provided. Claude Desktop reads its config at startup and cannot install a key received
+at runtime — the user must paste it manually and restart the client. Never pass the
+key as a tool argument.
+
+> **Why not inject automatically?** Claude Desktop, ChatGPT, and Gemini CLI all read
+> the `Authorization` header from a static config file at startup. An agent receiving
+> `api_key` from `poll_authentication` has no standard mechanism to inject it into the
+> live MCP session transport — it must be placed in the config file by the user.
 
 ---
 
@@ -63,6 +85,7 @@ Add (or merge) the following into the `mcpServers` object, replacing
 {
   "mcpServers": {
     "vatbuild": {
+      "type": "http",
       "url": "https://vatbuild.com/mcp",
       "headers": {
         "Authorization": "Bearer vb_live_YOUR_API_KEY_HERE"
@@ -86,9 +109,10 @@ allows by design. No CORS or browser-origin configuration is needed.
 
 ### Minimal setup (read-only, no project data)
 
-`check_line_item` is public — no API key is required to classify line items without
-creating projects or uploading invoices. You can omit the `headers` block entirely for
-a read-only connection.
+`check_line_item` is a public tool and requires no key — Claude Desktop can call it
+immediately after `initialize` without any credentials. Include a Bearer key in the
+`headers` block to use the project tools (routing, invoices, reports); a key with no
+scopes is sufficient for `check_line_item`-only access and avoids any OAuth prompt.
 
 ### Full setup (end-to-end workflow)
 
@@ -114,6 +138,7 @@ entry in the `mcpServers` object:
       "args": ["-y", "some-mcp-server"]
     },
     "vatbuild": {
+      "type": "http",
       "url": "https://vatbuild.com/mcp",
       "headers": {
         "Authorization": "Bearer vb_live_YOUR_API_KEY_HERE"
@@ -137,6 +162,7 @@ root, or from a global user config at `~/.cursor/mcp.json`.
 {
   "mcpServers": {
     "vatbuild": {
+      "type": "http",
       "url": "https://vatbuild.com/mcp",
       "headers": {
         "Authorization": "Bearer vb_live_YOUR_API_KEY_HERE"
@@ -199,10 +225,27 @@ using the assistant's tool-use mode.
 The recommended end-to-end flow for a new VATBuild user via a Claude agent:
 
 ```
-Step 1 — create_account
-  Input:  { "firstName": "Jane", "email": "jane@example.com" }
-  Output: { "apiKey": "vb_live_...", "nextStep": "set_up_project" }
-  → Store apiKey; use it as the Bearer token for all subsequent calls.
+Step 1 — create_account → authenticate_account → poll_authentication
+  create_account input:  { "firstName": "Jane", "email": "jane@example.com" }
+  Output: { "status": "verification_email_sent", "verified": false, "nextStep": "check_email" }
+  → No API key returned. Tell the user a confirmation email has been sent.
+    The account only activates when they click the link.
+
+  Once confirmed, call authenticate_account:
+  Input:  { "email": "jane@example.com" }
+  Output: { "status": "magic_link_sent", "user_code": "BCDF-7823", "request_id": "..." }
+  → Display user_code to the user. Ask them to check their inbox and click
+    "Approve API access" — the approval page shows the same code for verification.
+
+  Poll poll_authentication every 3–5 s until status is "ready":
+  Input:  { "request_id": "..." }
+  Output: { "status": "ready", "api_key": "vb_live_...", "setup_instructions": { ... } }
+  → Display the api_key to the user. Direct them to paste it into their Claude Desktop
+    config file (setup_instructions.claude_desktop has the exact snippet and path).
+    Claude Desktop reads the config at startup; the user must restart it after saving.
+    Never pass the key as a tool argument.
+    If using a custom MCP client that supports dynamic Bearer injection, pass the key
+    as Authorization: Bearer on subsequent calls instead of editing a config file.
 
 Step 2 — set_up_project
   Input:  { "claimantRoute": "self_build_431nb", "buildingType": "detached house",
@@ -237,14 +280,14 @@ Step 7a — route_line_item (for items WITHOUT a pending_complex_answer)
   Input:  { "projectId": "uuid", "lineItemId": "uuid",
             "item": { "lineText": "...", "netAmount": "...", "vatCharged": "...",
                       "supplyType": "labour" } }
-  Output: { "claimRoute": "zero_at_source", "reclaimAmount": "0.00" }
+  Output: { "data.outcome.claimRoute": "zero_at_source", "data.reclaimAmount": "0" }
 
 Step 7b — answer_vat_complex_question (for items WITH claimRoute: "pending_complex_answer")
   Use this — not route_line_item — when an item requires a specific complex-VAT
   confirmation. It resolves the vatComplexType question and persists the decision.
   Input:  { "projectId": "uuid", "lineItemId": "uuid", "confirmedAnswer": true }
-  Output: { "claimRoute": "supplier_correction", "crossItemContextRequired": false }
-  → If crossItemContextRequired is true, call reclassify_companion_items next.
+  Output: { "data.outcome.claimRoute": "supplier_correction", "data.crossItemContextRequired": false }
+  → If data.crossItemContextRequired is true, call reclassify_companion_items next.
 
 Step 8 — reclassify_companion_items (when crossItemContextRequired = true)
   Input:  { "projectId": "uuid", "documentId": "uuid" }
@@ -261,7 +304,7 @@ read `vatComplexType` to know which question to ask the user. Common cases:
 | `vague_description` | "What does this line actually represent — labour, materials, a professional fee, or something else?" |
 | `esm_install` | "Is this the supply and installation of an energy-saving material (insulation, solar PV, heat pump) by the same contractor?" |
 | `disability_adaptation` | "Is this work being carried out for a disabled or chronically sick person under the HMRC disability adaptation relief?" |
-| `fitted_furniture` | "Was this fitted kitchen both supplied and installed by the same contractor?" |
+| `fitted_furniture` | "Is this either (a) a fitted kitchen that was both supplied and installed by the same contractor, or (b) a basic fitted wardrobe consisting only of a wall-to-wall unit with a hanging rail or shelf for clothes and shelves — with no drawers, shoe racks, or decorative panelling?" |
 | `soft_landscaping` | "Is this landscaping required by a planning condition?" |
 
 Do not guess the answer. Ask the user, then call `answer_vat_complex_question`.
@@ -319,7 +362,7 @@ the full rate-limit table. In summary:
 
 | Request type | Limit |
 |---|---|
-| All requests per API key or IP | 60 per minute |
+| All requests per authenticated user (userId or API key) or unauthenticated IP | 60 per minute |
 | Write tools | 10 per minute |
 | `create_account` / `authenticate_account` | 3 per hour per IP |
 
@@ -361,7 +404,7 @@ For the full PKCE parameter reference and discovery endpoint response, see
 > this flag. Contact the VATBuild operator if the OAuth endpoints return 404.
 
 For agents where a single service account is appropriate (rather than per-user OAuth),
-the static API key approach is simpler and recommended.
+the bearer API key approach (Option B in [Getting an API key](#getting-an-api-key)) is simpler.
 
 ---
 

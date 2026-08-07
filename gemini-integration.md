@@ -27,19 +27,39 @@ keys.
 
 ## Getting an API key
 
-**Option A — Register via MCP (zero-click):**  
-Call `create_account` with no auth header. The tool returns a `vb_live_...` API key
-immediately and creates a free VATBuild account. Copy the key and add it to your
-Gemini config.
+**Option A — OAuth 2.1 with PKCE (recommended):**  
+VATBuild supports OAuth 2.1 with PKCE. Agents and connectors that implement RFC 9728
+auto-discover the auth endpoints and drive the PKCE flow — no static key required.
+See [OAuth / PKCE alternative](#oauth--pkce-alternative) for discovery URLs, the full
+parameter reference, and the authorization server metadata.
 
-**Option B — Web dashboard:**  
+**Option B — Web dashboard (bearer key):**  
 Log in at [vatbuild.com](https://vatbuild.com), navigate to **Settings → API Keys**,
 and create a key. Tick the scopes you need (see [Scopes reference](#scopes-reference)).
 Keys are shown only once — copy and store them securely.
 
-**Option C — Existing account, forgotten key:**  
-Call `authenticate_account` with your email address. A fresh key is returned and a
-sign-in link is sent to your inbox.
+**Option C — Device-code flow via MCP (new or existing account):**  
+`create_account` and `authenticate_account` are public tools (no key required).
+
+- **New account:** Call `create_account` — VATBuild sends a confirmation email. **No API key
+  is returned and no account is created until the user clicks the link.** Once confirmed,
+  call `authenticate_account` to begin the device-code flow.
+- **Existing account:** Call `authenticate_account` directly with your email address.
+
+Both paths complete the same way: `authenticate_account` returns a `user_code` and
+`request_id`. Display the `user_code` to the user, ask them to check their email and
+click "Approve API access", then poll `poll_authentication` with the `request_id`
+every 3–5 seconds. Once approved, the tool returns `{ status: "ready", api_key,
+setup_instructions }` — display the key to the user and direct them to paste it into
+`~/.gemini/settings.json` using the `setup_instructions` provided. Gemini CLI reads
+its config at startup and cannot install a key received at runtime — the user must
+paste it manually and start a new `gemini` session. Never pass the key as a tool
+argument.
+
+> **Why not inject automatically?** Claude Desktop, ChatGPT, and Gemini CLI all read
+> the `Authorization` header from a static config file at startup. An agent receiving
+> `api_key` from `poll_authentication` has no standard mechanism to inject it into the
+> live MCP session transport — it must be placed in the config file by the user.
 
 ---
 
@@ -52,7 +72,8 @@ The Gemini CLI reads MCP server configuration from `~/.gemini/settings.json`. Ad
 {
   "mcpServers": {
     "vatbuild": {
-      "httpUrl": "https://vatbuild.com/mcp",
+      "url": "https://vatbuild.com/mcp",
+      "type": "http",
       "headers": {
         "Authorization": "Bearer vb_live_YOUR_API_KEY_HERE"
       }
@@ -60,6 +81,12 @@ The Gemini CLI reads MCP server configuration from `~/.gemini/settings.json`. Ad
   }
 }
 ```
+
+> **Gemini CLI version note:** The `url` + `type: "http"` format is current as of
+> Gemini CLI v0.52.0 (released after PR #13762, Nov 2025). Earlier versions used
+> `httpUrl` instead of `url` + `type: "http"`. Both keys are accepted for backward
+> compatibility, but `url` + `type: "http"` is the format `gemini mcp add --transport http`
+> now writes and is preferred for new configurations.
 
 Save the file and start a new `gemini` session. The VATBuild tools are available
 immediately — try:
@@ -74,8 +101,11 @@ allows by design. No CORS or browser-origin configuration is needed.
 ### Minimal setup (read-only, no project data)
 
 If you only want to classify line items without creating projects or uploading
-invoices, a key with no scopes (or the `check_line_item` tool with no key at all) is
-sufficient — `check_line_item` is public.
+invoices, a key with no scopes is sufficient — `check_line_item` is public.
+
+`check_line_item` is a public tool and requires no key — the Gemini CLI can call it
+immediately after `initialize` without any credentials. A key is needed only for the
+project tools (routing, invoices, reports).
 
 ### Full setup (end-to-end workflow)
 
@@ -157,65 +187,70 @@ gcloud agent-builder agents create \
 
 ## Gemini API — Python
 
-> **SDK note:** Google's active Python SDK is now [`google-genai`](https://pypi.org/project/google-genai/)
-> (`from google import genai`). The `google-generativeai` package below is in
-> maintenance mode but continues to function. For new integrations, prefer
-> `google-genai` and its `genai.Client` + `tool_config` pattern — see the
-> [Google Gen AI SDK migration guide](https://ai.google.dev/gemini-api/docs/migrate).
+> **SDK note:** The current Google Python SDK is [`google-genai`](https://pypi.org/project/google-genai/)
+> (`from google import genai`). The older `google-generativeai` package is in
+> maintenance mode — it still functions but new integrations should use `google-genai`.
+> See the [Google Gen AI SDK migration guide](https://ai.google.dev/gemini-api/docs/migrate)
+> if upgrading an existing integration. The example below uses `google-genai`.
 
-Use the `google-generativeai` SDK to call VATBuild MCP tools as function calls.
-The example below classifies a single invoice line item using `check_line_item`
-(no API key needed — the tool is public):
+Use the `google-genai` SDK to call VATBuild MCP tools as function calls.
+The example below classifies a single invoice line item using `check_line_item`.
+This example calls `POST /mcp` directly as a **stateless HTTP request** — it does not
+send an MCP `initialize` handshake. Gemini CLI and other MCP session clients can also
+call `check_line_item` with no key; a key is needed only for the project tools (see
+[Minimal setup](#minimal-setup-read-only-no-project-data) above).
 
 ```python
-import google.generativeai as genai
+# pip install google-genai
+from google import genai
+from google.genai import types
 import json
 
-genai.configure(api_key="YOUR_GEMINI_API_KEY")
+client = genai.Client(api_key="YOUR_GEMINI_API_KEY")
 
 # Describe the check_line_item tool as a Gemini function declaration.
-check_line_item_tool = genai.protos.Tool(
+check_line_item_tool = types.Tool(
     function_declarations=[
-        genai.protos.FunctionDeclaration(
+        types.FunctionDeclaration(
             name="check_line_item",
             description=(
                 "Classify a single UK construction invoice line item against HMRC "
                 "Notice 708 VAT rules. Returns claimRoute, reclaimAmount, and the "
                 "HMRC rule that fired. Public — no API key needed."
             ),
-            parameters=genai.protos.Schema(
-                type=genai.protos.Type.OBJECT,
+            parameters=types.Schema(
+                type=types.Type.OBJECT,
                 properties={
-                    "context": genai.protos.Schema(
-                        type=genai.protos.Type.OBJECT,
+                    "context": types.Schema(
+                        type=types.Type.OBJECT,
                         description="Project-level VAT context for classification.",
                         properties={
-                            "projectType":   genai.protos.Schema(type=genai.protos.Type.STRING, description="e.g. 'new build', 'conversion'"),
-                            "newDwelling":   genai.protos.Schema(type=genai.protos.Type.STRING, description="'yes' or 'no'"),
-                            "buildingType":  genai.protos.Schema(type=genai.protos.Type.STRING, description="e.g. 'detached house', 'barn'"),
-                            "claimantRoute": genai.protos.Schema(type=genai.protos.Type.STRING, description="e.g. 'self_build_431nb', 'self_build_431c'"),
+                            "projectType":   types.Schema(type=types.Type.STRING, description="e.g. 'new build', 'conversion'"),
+                            "newDwelling":   types.Schema(type=types.Type.STRING, description="'yes' or 'no'"),
+                            "buildingType":  types.Schema(type=types.Type.STRING, description="e.g. 'detached house', 'barn'"),
+                            "claimantRoute": types.Schema(type=types.Type.STRING, description="e.g. 'self_build_431nb', 'self_build_431c'"),
                         },
                         required=["projectType", "newDwelling", "buildingType", "claimantRoute"],
                     ),
-                    "item": genai.protos.Schema(
-                        type=genai.protos.Type.OBJECT,
+                    "item": types.Schema(
+                        type=types.Type.OBJECT,
                         description="Invoice line item to classify.",
                         properties={
-                            # Required fields
-                            "lineText":          genai.protos.Schema(type=genai.protos.Type.STRING, description="Invoice line description"),
-                            "netAmount":         genai.protos.Schema(type=genai.protos.Type.STRING, description="Net amount, e.g. '4200.00'"),
-                            "vatCharged":        genai.protos.Schema(type=genai.protos.Type.STRING, description="VAT amount charged, e.g. '840.00'"),
-                            # Optional / nullable fields — pass null when unknown
-                            "supplyType":        genai.protos.Schema(type=genai.protos.Type.STRING, description="One of: materials, labour, subcontractor, supply_and_install, installation_service, professional_services. Null = auto-detect."),
-                            "identifierName":    genai.protos.Schema(type=genai.protos.Type.STRING, description="VATBuild taxonomy category name, if known. Null = auto-detect."),
-                            "vatComplexTypeHint": genai.protos.Schema(type=genai.protos.Type.STRING, description="Complex-VAT type hint (e.g. esm_install, fitted_furniture, disability_adaptation). Null = auto-detect."),
-                            "esmStatus":         genai.protos.Schema(type=genai.protos.Type.STRING, description="One of: qualifying_esm, ancillary_to_esm. Null = not an ESM item."),
-                            "relation":          genai.protos.Schema(type=genai.protos.Type.STRING, description="AI relation label. 'Likely not claimable' soft-excludes the item."),
-                            "confirmedAnswer":   genai.protos.Schema(type=genai.protos.Type.STRING, description="Pre-supply the answer to a complex-VAT question. Null = question still open."),
-                            "esmInvoiceCtx":     genai.protos.Schema(type=genai.protos.Type.BOOLEAN, description="True when the invoice contains at least one ESM install line."),
-                            "saiInvoiceCtx":     genai.protos.Schema(type=genai.protos.Type.BOOLEAN, description="True when the invoice contains at least one non-ESM install line on a 431nb/431c project."),
+                            # Required, non-nullable
+                            "lineText":           types.Schema(type=types.Type.STRING, description="Invoice line description"),
+                            "netAmount":          types.Schema(type=types.Type.STRING, description="Net amount, e.g. '4200.00'"),
+                            "vatCharged":         types.Schema(type=types.Type.STRING, description="VAT amount charged, e.g. '840.00'"),
+                            # Required but nullable — the MCP schema is strict; pass null when unknown
+                            "supplyType":         types.Schema(type=types.Type.STRING, nullable=True, description="One of: materials, labour, subcontractor, supply_and_install, installation_service, professional_services. Null = auto-detect."),
+                            "identifierName":     types.Schema(type=types.Type.STRING, nullable=True, description="VATBuild taxonomy category name, if known. Null = auto-detect."),
+                            "vatComplexTypeHint": types.Schema(type=types.Type.STRING, nullable=True, description="Complex-VAT type hint (e.g. esm_install, fitted_furniture, disability_adaptation). Null = auto-detect."),
+                            "esmStatus":          types.Schema(type=types.Type.STRING, nullable=True, description="One of: qualifying_esm, ancillary_to_esm. Null = not an ESM item."),
+                            "relation":           types.Schema(type=types.Type.STRING, nullable=True, description="AI relation label. 'Likely not claimable' soft-excludes the item."),
+                            "confirmedAnswer":    types.Schema(type=types.Type.STRING, nullable=True, description="Pre-supply the answer to a complex-VAT question. Null = question still open."),
+                            "esmInvoiceCtx":      types.Schema(type=types.Type.BOOLEAN, description="True when the invoice contains at least one ESM install line."),
+                            "saiInvoiceCtx":      types.Schema(type=types.Type.BOOLEAN, description="True when the invoice contains at least one non-ESM install line on a 431nb/431c project."),
                         },
-                        required=["lineText", "netAmount", "vatCharged"],
+                        required=["lineText", "netAmount", "vatCharged", "supplyType", "identifierName", "vatComplexTypeHint", "esmStatus", "relation", "confirmedAnswer", "esmInvoiceCtx", "saiInvoiceCtx"],
                     ),
                 },
                 required=["context", "item"],
@@ -249,21 +284,22 @@ def call_vatbuild_mcp(tool_name: str, args: dict) -> dict:
         return json.loads(resp.read())
 
 
-model = genai.GenerativeModel(
-    model_name="gemini-2.0-flash",
-    tools=[check_line_item_tool],
-)
-
-chat = model.start_chat(enable_automatic_function_calling=False)
-
-response = chat.send_message(
-    "Classify this line item under VAT431NB rules for a new-build detached house: "
-    "Supply and installation of underfloor heating, net £4,200.00, VAT charged £840.00"
+response = client.models.generate_content(
+    model="gemini-2.0-flash",
+    contents=(
+        "Classify this line item under VAT431NB rules for a new-build detached house: "
+        "Supply and installation of underfloor heating, net £4,200.00, VAT charged £840.00"
+    ),
+    config=types.GenerateContentConfig(
+        tools=[check_line_item_tool],
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    ),
 )
 
 # If Gemini chose to call the tool, execute it.
-for part in response.parts:
-    if fn := part.function_call:
+for part in response.candidates[0].content.parts:
+    if part.function_call:
+        fn = part.function_call
         result = call_vatbuild_mcp(fn.name, dict(fn.args))
         print(json.dumps(result, indent=2))
 ```
@@ -275,7 +311,7 @@ for part in response.parts:
   "result": {
     "content": [{
       "type": "text",
-      "text": "{\"outcome\":\"supplier_correction\",\"reclaimAmount\":\"840.00\",\"rule\":{\"label\":\"Overcharged VAT — New Build Services\",\"noticeRef\":\"Notice 708 s3\",\"explanation\":\"Contractor services on a new-build dwelling should be zero-rated (0%). VAT was charged at 20%. Request a corrected invoice.\"}}"
+      "text": "{\"ok\":true,\"data\":{\"outcome\":{\"claimRoute\":\"supplier_correction\",\"claimantReclaimBasis\":\"0\",\"supplierInvoiceRate\":\"0\",\"reviewStatus\":\"approved\",\"noActionNote\":null,\"firedRuleId\":\"rule_3236aaa605cdb515\"},\"reclaimAmount\":\"840.00\",\"firedRuleId\":\"rule_3236aaa605cdb515\",\"rule\":{\"label\":\"New build service — supplier overcharged VAT\",\"noticeRef\":\"Notice 708 s3.3\",\"explanation\":\"Qualifying construction service should be zero-rated on a new build; supplier charged above 0% — supplier correction required.\"}}}"
     }]
   }
 }
@@ -292,10 +328,27 @@ for part in response.parts:
 The recommended end-to-end flow for a new VATBuild user via a Gemini agent:
 
 ```
-Step 1 — create_account
-  Input:  { "firstName": "Jane", "email": "jane@example.com" }
-  Output: { "apiKey": "vb_live_...", "nextStep": "set_up_project" }
-  → Store apiKey; use it as the Bearer token for all subsequent calls.
+Step 1 — create_account → authenticate_account → poll_authentication
+  create_account input:  { "firstName": "Jane", "email": "jane@example.com" }
+  Output: { "status": "verification_email_sent", "verified": false, "nextStep": "check_email" }
+  → No API key returned. Tell the user a confirmation email has been sent.
+    The account only activates when they click the link.
+
+  Once confirmed, call authenticate_account:
+  Input:  { "email": "jane@example.com" }
+  Output: { "status": "magic_link_sent", "user_code": "BCDF-7823", "request_id": "..." }
+  → Display user_code to the user. Ask them to check their inbox and click
+    "Approve API access" — the approval page shows the same code for verification.
+
+  Poll poll_authentication every 3–5 s until status is "ready":
+  Input:  { "request_id": "..." }
+  Output: { "status": "ready", "api_key": "vb_live_...", "setup_instructions": { ... } }
+  → Display the api_key to the user. Direct them to paste it into ~/.gemini/settings.json
+    (setup_instructions.gemini_cli has the exact JSON snippet).
+    Gemini CLI reads the config at startup; the user must start a new session after saving.
+    Never pass the key as a tool argument.
+    If using a custom MCP client that supports dynamic Bearer injection, pass the key
+    as Authorization: Bearer on subsequent calls instead of editing a config file.
 
 Step 2 — set_up_project
   Input:  { "claimantRoute": "self_build_431nb", "buildingType": "detached house",
@@ -322,11 +375,12 @@ Step 5 — Poll list_invoices until extractionStatus = "complete"
   → Check each item's extractionStatus. Repeat every 5–10 seconds.
   → Once complete, proceed to step 6.
 
-  Alternatively, poll the REST job endpoint:
+  Alternatively, poll the REST job endpoint directly:
     GET https://vatbuild.com/api/v1/jobs/{jobId}
     Authorization: Bearer vb_live_...
-  The jobId is returned by submit_invoice_data's underlying job queue and is not
-  currently surfaced by the MCP tool directly — use list_invoices polling instead.
+  Requires the `jobs:read` scope. Note: the `jobId` from the underlying job queue is
+  not currently returned by the `submit_invoice_data` MCP tool — use the
+  `list_invoices` polling approach above when working entirely through MCP.
 
 Step 6 — list_line_items
   Input:  { "projectId": "uuid", "status": "pending" }
@@ -338,14 +392,14 @@ Step 7a — route_line_item (for items WITHOUT a pending_complex_answer)
   Input:  { "projectId": "uuid", "lineItemId": "uuid",
             "item": { "lineText": "...", "netAmount": "...", "vatCharged": "...",
                       "supplyType": "labour" } }
-  Output: { "claimRoute": "zero_at_source", "reclaimAmount": "0.00" }
+  Output: { "data.outcome.claimRoute": "zero_at_source", "data.reclaimAmount": "0" }
 
 Step 7b — answer_vat_complex_question (for items WITH claimRoute: "pending_complex_answer")
   Use this — not route_line_item — when an item requires a specific complex-VAT
   confirmation. It resolves the vatComplexType question and persists the decision.
   Input:  { "projectId": "uuid", "lineItemId": "uuid", "confirmedAnswer": true }
-  Output: { "claimRoute": "supplier_correction", "crossItemContextRequired": false }
-  → If crossItemContextRequired is true, call reclassify_companion_items next.
+  Output: { "data.outcome.claimRoute": "supplier_correction", "data.crossItemContextRequired": false }
+  → If data.crossItemContextRequired is true, call reclassify_companion_items next.
 
 Step 8 — reclassify_companion_items (when crossItemContextRequired = true)
   Input:  { "projectId": "uuid", "documentId": "uuid" }
@@ -362,7 +416,7 @@ read `vatComplexType` to know which question to ask the user. Common cases:
 | `vague_description` | "What does this line actually represent — labour, materials, a professional fee, or something else?" |
 | `esm_install` | "Is this the supply and installation of an energy-saving material (insulation, solar PV, heat pump) by the same contractor?" |
 | `disability_adaptation` | "Is this work being carried out for a disabled or chronically sick person under the HMRC disability adaptation relief?" |
-| `fitted_furniture` | "Was this fitted kitchen both supplied and installed by the same contractor?" |
+| `fitted_furniture` | "Is this either (a) a fitted kitchen that was both supplied and installed by the same contractor, or (b) a basic fitted wardrobe consisting only of a wall-to-wall unit with a hanging rail or shelf for clothes and shelves — with no drawers, shoe racks, or decorative panelling?" |
 | `soft_landscaping` | "Is this landscaping required by a planning condition?" |
 
 Do not guess the answer. Ask the user, then call `answer_vat_complex_question`.
@@ -379,7 +433,7 @@ When creating an API key, grant only the scopes the agent needs.
 | `projects:read` | `check_account_status`, `list_projects`, `list_line_items`, `list_invoices`, `assess_project_eligibility` | `GET /api/v1/projects`, `GET /api/v1/line-items` |
 | `projects:write` | `set_up_project` | `POST /api/v1/projects` |
 | `line_items:write` | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data` | — |
-| `jobs:read` | — | `GET /api/v1/jobs/{jobId}` |
+| `jobs:read` | *(REST polling only — no MCP tool currently uses this scope; MCP clients should use `list_invoices` for extraction status)* | `GET /api/v1/jobs/{jobId}` |
 | `invoices:write` | `submit_invoice_data` (upload-only) | `POST /api/v1/invoices`, `POST /api/v1/invoices/lock` |
 
 **Recommended scope sets:**
@@ -445,8 +499,9 @@ authorization server metadata includes:
 
 > **Prerequisite:** The VATBuild deployment must have `MCP_OAUTH_ENABLED=true` for
 > the `/oauth/authorize`, `/oauth/token`, and `/oauth/register` endpoints to be
-> active. The discovery endpoints (`/.well-known/...`) are always live regardless of
-> this flag. Contact the VATBuild operator if the OAuth endpoints return 404.
+> active. The discovery endpoints (`/.well-known/oauth-authorization-server` and
+> `/.well-known/oauth-protected-resource`) are always live and confirmed reachable
+> on production regardless of this flag.
 
 For agents where a single service account is appropriate (rather than per-user OAuth),
 the API key approach is simpler and recommended.

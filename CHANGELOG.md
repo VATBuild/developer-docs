@@ -7,22 +7,185 @@ The API is versioned at `/api/v1/`. Breaking changes require a version bump to `
 
 ---
 
-## [Unreleased]
+## [1.0.3] — 2026-07-30
 
-### Planned
+### Added
 
-- OAuth 2.1 with PKCE for MCP sessions (`resolveOAuthBearer` stub present; not yet active)
-- Webhooks — `invoice.classified`, `assessment.updated`, `report.generated`, and others (HMAC-SHA256 signed)
-- `upload_invoice` MCP tool (combines `POST /api/v1/invoices` with webhook notification)
-- `ask_vat_advisor` MCP tool (chatbot bridge for AI agents)
-- `GET /api/v1/projects/:id` — full project read with assessment status
-- WorkOS SSO (SAML/OIDC) + SCIM for enterprise customers
+#### Classification — four new HMRC-excluded blocked categories
+
+The VAT classifier now automatically routes four additional categories of HMRC-disallowed items to `not_reclaimable` based on line-text matching, without requiring a `vatComplexTypeHint`. These checks fire before the main classification path and apply across all claimant routes.
+
+| Category | HMRC basis |
+|---|---|
+| Electric gate motor / automated gate components (motors, actuators, remote controls, intercoms) | HMRC DIY disallowable goods list |
+| Separately invoiced transport / haulage (standalone haulage charges, freight, carriage charges) | HMRC DIY disallowable goods list |
+| Broadband / telecoms connection (broadband installation, fibre, internet connection) | HMRC DIY disallowable goods list |
+| CCTV and video surveillance (cameras, NVR/DVR recorders, IP cameras, camera systems) | Notice 708 §13.9 |
+
+Each blocked category returns a plain-English HMRC-referenced explanation in `rule.explanation`. When a blocked item appears on a mixed-supply line alongside qualifying works, the entire line is blocked and `rule.explanation` instructs the supplier to reissue separate lines.
+
+Carve-outs preserved: manual/pedestrian gates without powered components remain reclaimable; delivery included on the same line as qualifying materials (e.g. "bricks with delivery included") remains qualifying; first-time electricity, gas, and mains water connections are qualifying utility connections; fire alarms, smoke detectors, CO alarms, intruder-alarm panels, and alarm bells are qualifying safety equipment.
+
+**Action required:** None. Items previously misclassified as `hmrc_refund` or `supplier_correction` in these categories will now return `not_reclaimable` with a specific rule explanation. This is a classification accuracy improvement — no schema or API contract changes.
+
+---
+
+## [1.0.2] — 2026-07-30
+
+### Added
+
+#### Classification — five new HMRC-excluded blocked categories
+
+The VAT classifier now automatically routes five additional categories of HMRC-disallowed items to `not_reclaimable` based on line-text matching, without requiring a `vatComplexTypeHint`. These checks fire before the main classification path and apply across all claimant routes.
+
+| Category | HMRC basis |
+|---|---|
+| Outdoor leisure facilities (outdoor swimming pools, hot tubs, jacuzzis, tennis courts) | Notice 708 §3.3.5 |
+| Electrically operated / motorised blinds and shutters | HMRC DIY disallowable list (updated March 2025) |
+| Purchased plant, tools, and equipment (cement mixers, wheelbarrows, power tools) | HMRC DIY disallowable list |
+| Demolition or site investigation before planning permission was granted | Notice 708 §3.3.6 |
+| Soft furnishings (curtains, drapes) and garden items (outdoor furniture, gazebos, pergolas, summer houses) | HMRC DIY disallowable list; Notice 708 §3.3.5 |
+
+Each blocked category returns a plain-English HMRC-referenced explanation in `rule.explanation`. When a blocked item appears on a mixed-supply line alongside qualifying works, the entire line is blocked and `rule.explanation` instructs the supplier to reissue separate lines.
+
+Carve-outs preserved: manual (non-motorised) blinds remain reclaimable; plant hire with operator follows the existing `plant_hire` vatComplexType path; post-planning demolition remains zero-rated on 431NB; curtain poles/tracks and integral outbuildings follow their existing vatComplexType paths.
+
+**Action required:** None. Items previously misclassified as `hmrc_refund` or `supplier_correction` in these categories will now return `not_reclaimable` with a specific rule explanation. This is a classification accuracy improvement — no schema or API contract changes.
+
+### Changed
+
+#### MCP tool descriptions — internal implementation references removed
+
+Tool descriptions visible to AI agents and MCP clients no longer reference internal implementation details:
+
+- `route_line_item` description no longer names the internal persistence function.
+- `answer_vat_complex_question` and `reclassify_companion_items` descriptions no longer name the internal recalculation function.
+- `check_line_item` rate-limit description no longer names internal subscription plan tier identifiers; it now reads "paid subscribers are exempt".
+- The MCP server initialisation error message is now `{ error: "service_initialising", retryable: true }` (previously referenced internal architecture).
+
+**Action required:** None. These are description and error-message text changes only; no schema, input, output format, or agent workflow is affected.
+
+---
+
+## [1.0.1] — 2026-07-29
+
+### Changed
+
+#### MCP — anonymous `initialize` is allowed again *(reverts a [1.0.0] breaking change)*
+
+[1.0.0] announced that `initialize` without a `Bearer` token would return `HTTP 401`. That
+change has been reverted. `initialize` is now unauthenticated for all clients, and auth is
+enforced inward at the individual tool calls that require it. Two distinct responses:
+
+- **No `Authorization` header at all** — a gated `tools/call` returns `HTTP 200` with a
+  JSON-RPC `result` whose body is `{ "status": "registration_required", "url": …,
+  "retryAfterRegistration": true }`. There is no `ok` field and no `WWW-Authenticate`
+  header. Present the `url` to the user and retry the original call once they have a key.
+- **An invalid, expired or revoked `Bearer` token** — returns `HTTP 401` with
+  `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728) and
+  `{ "ok": false, "error": { "code": "UNAUTHORIZED", … } }`. This is the only response that
+  triggers OAuth discovery / token refresh.
+
+**Action required:** none. The `Bearer`-on-`initialize` migration described in [1.0.0] is no
+longer necessary; clients that already implemented it continue to work unchanged.
+
+### Fixed
+
+#### Docs — `check_line_item` response shape corrected
+
+The `check_line_item` Outputs reference contained several inaccuracies. No server behaviour
+changed; these are documentation corrections only.
+
+- `outcome.reviewStatus` is `pending` | `approved` | `no_action`. The previously documented
+  `rejected` and `awaiting_correction` values are not returned by this tool.
+- `outcome.claimRoute` documents all ten reachable values; `input_tax`, `input_tax_blocked`,
+  `reduced_at_source` and `undercharged_vat` were previously omitted.
+- `outcome` is an object, not a string enum. Its sub-fields are now listed individually, and
+  the example response shows the full shape including `claimantReclaimBasis`,
+  `supplierInvoiceRate` and `noActionNote`.
+- Removed references to a `vatComplexType` response field, which this tool does not return.
+  For `pending_complex_answer` items, read `rule.label` / `rule.explanation`.
+- `LineItem.reviewStatus` in the OpenAPI spec now includes `no_action` and `rejected`.
+  `rejected` is a reviewer-set state present on stored items returned by `list_line_items`;
+  it is never returned by `check_line_item`. The enum previously omitted it, which would
+  cause a generated validator to reject a legitimate response when a reviewer rejects an item.
+- `outcome.noActionNote` is always present. Corrected the polarity of the rule: the field
+  is non-`null` only on `pending_complex_answer` outcomes (where it holds the question to
+  resolve or a potential-overcharge warning), and `null` on every other outcome including all
+  `no_action` ones. The two pending-workflow examples now show the real non-null strings.
+  `outcome.claimantReclaimBasis` and `outcome.supplierInvoiceRate` are now listed in the
+  Outputs table.
+- The Complex-VAT question workflow is split by tool: `check_line_item` responses carry no
+  `vatComplexType` field — read `rule.label` / `rule.explanation`. Only `list_line_items`
+  items carry `vatComplexType`. Both worked examples now show the real `{ ok, data }` envelope.
+- `route_line_item`, `answer_vat_complex_question` and `reclassify_companion_items` Outputs tables
+  now show the `{ ok, data }` envelope. `claimRoute`, `reviewStatus`, `claimantReclaimBasis` and
+  `supplierInvoiceRate` were documented as top-level fields on `route_line_item`; they only ever
+  existed under `data.outcome`. `answer_vat_complex_question` always returns `firedRuleId: null`
+  and `rule: null`, which was undocumented.
+- `list_projects.lineItemCounts.approved` counts `reviewStatus = "approved"` only. Items with
+  `no_action` or `rejected` are in neither bucket, so `total − approved` overstates outstanding work.
 
 ---
 
 ## [1.0.0] — 2026-07-23
 
 Initial public release of the VATBuild v1 REST API and MCP server.
+
+### Changed
+
+#### MCP — `initialize` now requires authentication *(breaking for anonymous session clients)*
+
+Spec-compliant MCP session clients (Claude Desktop, ChatGPT connector) that send
+`initialize` without a `Bearer` token now receive `HTTP 401` with a
+`WWW-Authenticate: Bearer resource_metadata=…` header, triggering the OAuth
+discovery flow (RFC 9728).
+
+**Who is affected:** Clients that relied on anonymous `initialize` to start a
+session and then call public tools like `check_line_item`.
+
+**Who is not affected:**
+- Stateless HTTP callers (curl, REST pipelines) that POST directly to `/mcp`
+  without an `initialize` step — these are unaffected.
+- Callers that already present a valid `Bearer` key on `initialize`.
+
+**Migration:** Add a `Bearer` key to the `initialize` request (and all subsequent
+requests in the session), or switch to the stateless HTTP pattern for public
+tool calls.
+
+#### `check_line_item` / `route_line_item` / REST `POST /api/v1/check-line-item` — new `warnings` response field
+
+`ok: true` responses now include an optional top-level `warnings` array when the
+request contained stale or deprecated input values that were accepted but may have
+caused misclassification.
+
+**Shape:** `warnings?: Array<{ code: string; message: string }>`
+
+**Current warning code:**
+
+| `code` | Trigger | Effect |
+|---|---|---|
+| `ESM_STATUS_V2_VALUE` | `item.esmStatus` is `"none"` or `"supply_and_install"` (stale v2 values) | Value treated as `null` (non-ESM); ESM supply-and-install items are misclassified until the pipeline is updated |
+
+**Action:** Check every `ok: true` response for a non-empty `warnings` array. If
+present, update your extraction pipeline to emit `"qualifying_esm"` for ESM
+supply-and-install items and `null` for non-ESM items. For `route_line_item`, a warning
+means the misclassification has been **persisted** to the project — re-route the item
+after correcting the pipeline.
+
+#### MCP — `list_projects` new filter parameters
+
+`list_projects` now accepts an optional `filter` object with the following fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `outstandingActionsOnly` | `boolean` | When `true`, returns only projects with at least one VAT action badge in `"action"` status. |
+| `journeyStatus` | `string` | Filter by journey stage (`"not_started"`, `"in_progress"`, `"ready"`, etc.). |
+| `minReadinessScore` | `number` | Return only projects whose readiness score is ≥ this value. Projects with a null score are excluded. |
+
+All three fields are optional and can be combined. Omitting `filter` entirely returns all projects (existing behaviour, unchanged).
+
+Each project in the response now also includes a `journeyStage` field computed from the project's current state.
 
 ### Added
 
@@ -107,6 +270,16 @@ Initial public release of the VATBuild v1 REST API and MCP server.
 
 - Cross-tenant resource probes return `404 NOT_FOUND` (existence hiding).
 - Same-org insufficient-role failures return `403 ACCESS_DENIED`.
+
+---
+
+## Planned
+
+- Webhooks — `invoice.classified`, `assessment.updated`, `report.generated`, and others (HMAC-SHA256 signed)
+- `upload_invoice` MCP tool (combines `POST /api/v1/invoices` with webhook notification)
+- `ask_vat_advisor` MCP tool (chatbot bridge for AI agents)
+- `GET /api/v1/projects/:id` — full project read with assessment status
+- WorkOS SSO (SAML/OIDC) + SCIM for enterprise customers
 
 ---
 

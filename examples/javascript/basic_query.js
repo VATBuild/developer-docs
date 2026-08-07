@@ -93,7 +93,7 @@ function actionForClaimRoute(claimRoute) {
     input_tax_blocked: "Input tax is blocked — cannot be reclaimed.",
     split_required: "Apportion this line item before claiming.",
     esm_zero_rate: "Qualifying ESM installation — zero-rated.",
-    reverse_charge_cis: "Apply domestic reverse charge under CIS rules.",
+    reverse_charge_cis: "Apply domestic reverse charge under CIS rules.", // stored-only: not returned by check_line_item or route_line_item
     pending_complex_answer:
       "A complex-VAT confirmation question must be answered before this can be classified.",
     outside_scope: "Outside the scope of UK VAT — no action needed.",

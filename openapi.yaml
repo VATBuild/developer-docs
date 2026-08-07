@@ -32,6 +32,27 @@ info:
   description: |
     VATBuild's v1 REST API for UK construction VAT reclaim analysis, based on HMRC Notice 708 rules.
 
+    ## ESM esmStatus v2 → v3 migration
+
+    The `esmStatus` field on `POST /api/v1/check-line-item` changed its value set between
+    the v2 and v3 extraction schemas:
+
+    | v2 value (stale)       | v3 replacement            | Meaning                                  |
+    |------------------------|---------------------------|------------------------------------------|
+    | `"supply_and_install"` | `"qualifying_esm"`        | ESM supply-and-install item              |
+    | `"none"`               | `null` (omit the field)   | Not an ESM item                          |
+    | _(not present)_        | `"ancillary_to_esm"`      | Item ancillary to an ESM supply line     |
+
+    **What happens if you send a v2 value:** The API still accepts `"none"` and
+    `"supply_and_install"` but treats them as `null` (non-ESM). The `ok: true` response will
+    include a `warnings` array containing a `{ code: "ESM_STATUS_V2_VALUE", message: "..." }`
+    entry. ESM supply-and-install items sent with `"supply_and_install"` will be **misclassified
+    as non-ESM** until the pipeline is updated.
+
+    **Action required:** Update your extraction pipeline to emit `"qualifying_esm"` for ESM
+    supply-and-install lines and `null` (or omit the field) for non-ESM lines. Check every
+    `ok: true` response for a non-empty `warnings` array to confirm the migration is complete.
+
     ## Authentication
 
     Most endpoints require a **Bearer API key** (`Authorization: Bearer vb_live_<64hex>`)
@@ -220,10 +241,32 @@ components:
           example: barn conversion
         claimantRoute:
           type: string
+          enum:
+            - self_build_431nb
+            - self_build_431c
+            - self_build_standard
+            - self_build_reduced
           description: |
-            Claimant route from the project profile wizard.
-            Examples: "self_build_431nb", "self_build_431c", "developer",
-            "contractor", "self_build_standard", "self_build_reduced".
+            Claimant route from the project profile wizard. Accepted values for
+            `POST /api/v1/check-line-item`:
+              - `self_build_431nb` — new-build self-build; services zero-rated,
+                materials 20% reclaimable via VAT431NB form.
+              - `self_build_431c` — qualifying conversion; services 5% reclaimable
+                via VAT431C form.
+              - `self_build_standard` — standard renovation/extension; no
+                zero-rating or refund relief applies.
+              - `self_build_reduced` — renovation of an empty dwelling; 5% reduced
+                rate at source, no refund scheme.
+
+            The values `developer` and `contractor` are recognised internally but
+            are not yet accepted as input — submitting either returns HTTP 400
+            with `error.code: "ROUTE_NOT_SUPPORTED"`. They are planned for a
+            future release.
+
+            The value `reverse_charge_cis` is a **stored-only** value that may
+            appear on line items returned by `GET /api/v1/projects/:id/line-items`
+            but is never a valid input to `POST /api/v1/check-line-item`.
+            Submitting it returns HTTP 400 with `error.code: "ROUTE_NOT_SUPPORTED"`.
           example: self_build_431nb
 
     # ── Check line item ─────────────────────────────────────────────────────
@@ -250,10 +293,22 @@ components:
         supplyType:
           type: [string, "null"]
           description: |
-            Nature of supply from the AI extraction.
-            One of: `materials`, `labour`, `subcontractor`, `supply_and_install`,
-            `installation_service`, `professional_services`. Null = unknown.
-          example: labour
+            Nature of supply from the AI extraction. Null = unknown (heuristics take over).
+
+            **Canonical values:**
+            - `materials` — goods only, no installation (merchant purchase)
+            - `labour` — labour-only service
+            - `subcontractor` — subcontracted works billed as a package
+            - `supply_and_install` — goods supplied and fitted by the same contractor
+            - `installation_service` — installation of a specific product type (e.g. ESM)
+            - `professional_services` — design, surveying, PM, or similar professional fees
+
+            **Accepted aliases** (mapped to the nearest canonical class):
+            - `materials_only` → same as `materials`
+            - `goods` → same as `materials`
+            - `service` → same as `labour`
+            - `install` → same as `installation_service`
+          example: materials
         identifierName:
           type: [string, "null"]
           description: |
@@ -269,6 +324,13 @@ components:
           type: [string, "null"]
           description: |
             ESM status from the AI. One of: `qualifying_esm`, `ancillary_to_esm`, or null.
+
+            **v2 stale values (deprecated):** The values `"none"` and `"supply_and_install"`
+            were used in the v2 extraction schema. Sending either value is still accepted but
+            will trigger an `ESM_STATUS_V2_VALUE` warning in the response `warnings` array, and
+            the value is treated as `null` (non-ESM). Update your extraction pipeline to use
+            `"qualifying_esm"` for ESM supply-and-install items, or omit the field / pass `null`
+            for non-ESM items.
         relation:
           type: [string, "null"]
           description: |
@@ -280,8 +342,10 @@ components:
             - type: "null"
           description: |
             Confirmed answer to a complex-VAT question.
-            `true`/`false` for yes/no, or a string third-option such as
-            `"supply_only"` or `"construction"`.
+            `true`/`false` for yes/no, or a string third-option value.
+            Valid string values include: `"supply_only"`, `"construction"`,
+            `"materials_only"`, `"contractor_installed"`, `"not_sure"`,
+            `"bathroom_wc_qualifying"`.
         esmInvoiceCtx:
           type: boolean
           default: false
@@ -360,14 +424,13 @@ components:
             - undercharged_vat
             - not_reclaimable
             - input_tax_blocked
-            - full_hmrc_refund
-            - esm_zero_rate
-            - split_required
-            - reverse_charge_cis
-            - outside_scope
             - pending
             - pending_complex_answer
-          description: VAT routing outcome for this line item.
+          description: |
+            VAT routing outcome returned by the check_line_item tool. Ten values are reachable
+            here. Five additional stored-only values (full_hmrc_refund, esm_zero_rate,
+            split_required, reverse_charge_cis, outside_scope) may appear on items returned by
+            list_line_items but are never returned by check_line_item.
         claimantReclaimBasis:
           type: [string, "null"]
           description: Basis rate (%) on which the claimant reclaims, as a string. e.g. "20", "5".
@@ -380,7 +443,11 @@ components:
           description: Current review status of the classification.
         noActionNote:
           type: [string, "null"]
-          description: Explanatory note when no user action is needed (e.g. for zero_at_source items).
+          description: |
+            Explanatory note from the classification engine. Always present. Non-null only on
+            pending_complex_answer outcomes, where it states the question to resolve or flags a
+            potential overcharge. Null on every other outcome, including all no_action ones.
+            Never infer reviewStatus from this field.
         firedRuleId:
           type: string
           description: |
@@ -389,6 +456,34 @@ components:
             meaningful externally — do not parse or pattern-match it. Branch on
             equality only (e.g. to deduplicate advisory signals).
           example: "rule_a8f3c2d1e4b7f209"
+
+    CheckLineItemWarning:
+      type: object
+      required: [code, message]
+      description: |
+        A non-fatal warning attached to an `ok: true` response when the request
+        contained stale or deprecated input values that were accepted but may
+        have caused misclassification. Machine clients should inspect the `warnings`
+        array on every response and update their extraction pipelines accordingly.
+      properties:
+        code:
+          type: string
+          enum:
+            - ESM_STATUS_V2_VALUE
+            - ACTUAL_RATE_INFORMATIONAL_ONLY
+          description: |
+            Machine-readable warning code. Stable within /api/v1/. Known values:
+            - `ESM_STATUS_V2_VALUE` — `esmStatus` contained a stale v2 value
+              (`"none"` or `"supply_and_install"`). The value was treated as `null`
+              (non-ESM). See the **ESM esmStatus v2 → v3 migration** note in the
+              API description for corrective action.
+            - `ACTUAL_RATE_INFORMATIONAL_ONLY` — `correctionType` is `"scaffold_split"`;
+              `actualVatRate` reflects a blended hire+erection rate and must not be
+              used to compute a correction amount. Always check `correctionType` before
+              acting on `actualVatRate`.
+        message:
+          type: string
+          description: Human-readable explanation of the problem and how to fix it.
 
     RuleEntry:
       type: object
@@ -419,13 +514,17 @@ components:
           properties:
             data:
               type: object
-              required: [outcome, reclaimAmount, firedRuleId, rule]
+              required: [outcome, reclaimAmount, firedRuleId]
               properties:
                 outcome:
                   $ref: "#/components/schemas/VatOutcome"
                 reclaimAmount:
-                  type: string
-                  description: Estimated reclaimable amount as a decimal string.
+                  type: [string, "null"]
+                  description: |
+                    Estimated reclaimable amount as a decimal string, or `null` when no
+                    amount can be confirmed. `null` is returned when `invalidRateBand` is
+                    `true` and no other override (e.g. `correctionType: scaffold_split`)
+                    supplies a definite figure.
                   example: "0.00"
                 firedRuleId:
                   type: string
@@ -444,8 +543,332 @@ components:
                     but do not override the primary `firedRuleId` routing outcome.
                     Currently emitted when the effective VAT rate falls outside the
                     valid UK bands (0%, 5%, 20%). Absent when no advisory conditions apply.
+                invalidRateBand:
+                  type: boolean
+                  description: |
+                    Present and `true` when the effective VAT rate on this line does not fall
+                    within a standard UK VAT band (0%, 5%, 20%). Absent when not applicable.
+
+                    When this flag is present:
+                    - `remedy` is typically `"supplier_correction"` — an invalid rate is
+                      usually a supplier invoicing error. Exception: when `correctionType:
+                      scaffold_split` is also present, `remedy` is `"split_required"` because
+                      the line must be split before any correction can be issued.
+                    - `reclaimAmount` is `null` unless another condition overrides it (e.g.
+                      `correctionType: scaffold_split` sets `reclaimAmount` to `"0"`). When
+                      `null`, the correct amount cannot be determined until the supplier
+                      reissues at the right rate.
+                    - `actualVatRate` reflects the real computed rate (e.g. `12.5`), not
+                      the nearest valid band — this shows the actual anomaly to agents.
+                    - `expectedVatRate` is the rate HMRC expects for this item type.
+                    - `invalidRateBandNote` contains a plain-English explanation for agents.
+                invalidRateBandNote:
+                  type: string
+                  description: |
+                    Human-readable explanation of the invalid rate band condition. Present
+                    only when `invalidRateBand` is `true`. States the charged rate, confirms
+                    it is not a valid UK VAT band, and instructs agents to request a corrected
+                    invoice before submitting any reclaim.
+                correctionType:
+                  type: string
+                  enum: [scaffold_split]
+                  description: |
+                    Present when the line cannot be corrected or reclaimed as a single
+                    charge without first being split. Known values:
+
+                    - `scaffold_split` — the line mixes scaffolding hire (standard-rated
+                      at 20%) with erection/dismantling (potentially zero-rated on a
+                      431NB project). HMRC distinguishes these two elements; a combined
+                      charge cannot be issued as a single supplier correction. When this
+                      field is present, `reclaimAmount` is always `"0"` — **do not treat
+                      this item as a confirmed correction or approved claim until the line
+                      has been split by the supplier and re-submitted**.
+
+                    Absent when no split condition applies.
+                splitHint:
+                  type: object
+                  description: |
+                    Advisory hint present when a permanently-blocked line
+                    (R_BLOCKED_*) also contains a qualifying construction item
+                    alongside a conjunction token ("and" / "with" / comma).
+
+                    When present, ask the supplier to reissue two separate
+                    invoice lines so the qualifying portion named in
+                    `qualifyingTerm` can be assessed independently.
+
+                    `claimRoute` remains `not_reclaimable` — this field is
+                    purely advisory with no routing consequence. `reclaimAmount`
+                    is still `"0"` and `remedy` is still `"none"`.
+
+                    Absent when the primary outcome is not R_BLOCKED_*, when no
+                    conjunction-separated qualifying construction noun is found,
+                    or when the conjunction only connects service verbs (fitting,
+                    installation, supply, erection, etc.).
+                  required: [detected, qualifyingTerm, message]
+                  additionalProperties: false
+                  properties:
+                    detected:
+                      type: boolean
+                      enum: [true]
+                      description: Always `true` when the object is present.
+                    qualifyingTerm:
+                      type: string
+                      description: |
+                        The qualifying construction noun detected in the line
+                        (e.g. `"kitchen units"`, `"drainage"`, `"groundworks"`).
+                        Use this to identify which element of the combined line
+                        may be reclaimable if invoiced separately.
+                    message:
+                      type: string
+                      description: |
+                        Human-readable call-to-action for agents. Names the qualifying
+                        term and instructs the agent to ask the supplier to reissue the
+                        invoice as two separate lines — one for the qualifying item and
+                        one for the blocked element — so the qualifying portion can be
+                        assessed independently for VAT reclaim.
+
+                        Example: `"This line appears to mix a qualifying construction
+                        item (\"kitchen units\") with a permanently blocked element.
+                        Ask the supplier to reissue the invoice as two separate lines —
+                        one for \"kitchen units\" and one for the blocked element — so
+                        the qualifying portion can be assessed independently for VAT
+                        reclaim."`
+                provisional:
+                  type: boolean
+                  description: |
+                    Present and `true` when `outcome.reviewStatus` is `"pending"` — the
+                    routing outcome is an **unconfirmed estimate** that has not yet been
+                    reviewed or approved by a human in the VATBuild web app.
+
+                    When this field is present, agents **must not** treat `reclaimAmount`
+                    or `claimRoute` as confirmed monetary outcomes. Use the VATBuild web
+                    app to review and approve pending items before acting on them.
+
+                    Absent when the outcome is confirmed (`reviewStatus: "approved"` or
+                    `"no_action"`).
+                provisionalNote:
+                  type: string
+                  description: |
+                    Human-readable explanation of the provisional state. Present when
+                    `provisional` is `true`. Provides actionable guidance for agents.
+                remedy:
+                  type: string
+                  enum: [hmrc_claim, supplier_correction, none, split_required]
+                  description: |
+                    Agent-facing action to take for this line item. A concise four-value
+                    alternative to parsing `claimRoute` strings. Always present.
+
+                    - `hmrc_claim` — file a VAT431NB/431C HMRC form to reclaim VAT paid
+                    - `supplier_correction` — request a corrected invoice from the supplier
+                    - `split_required` — the line mixes scaffolding hire and erection; the
+                      supplier must re-issue as two separate lines before any correction or
+                      claim can proceed. **Do not propose or calculate a split allocation** —
+                      only the supplier knows the correct hire vs erection amounts. Instruct
+                      the claimant to request an amended invoice with the two elements billed
+                      separately. Set when `correctionType: "scaffold_split"` is present.
+                    - `none` — no reclaim action needed (zero_at_source, not_reclaimable, pending, etc.)
+
+                    This field does not replace `claimRoute` — it is an additive convenience.
+                expectedVatRate:
+                  type: [integer, "null"]
+                  enum: [0, 5, 20, null]
+                  description: |
+                    The VAT rate (%) that HMRC expects for this item — 0, 5, or 20.
+
+                    For `supplier_correction` items this is the rate the supplier *should*
+                    have charged (e.g. 0 for a zero-rated construction service on a 431NB
+                    project charged at 20%). For `hmrc_refund` items the supplier correctly
+                    charged the expected rate (typically 20%).
+
+                    Also set for `not_reclaimable` and `input_tax_blocked` items — the
+                    supplier charged the correct rate even though no reclaim is possible
+                    (e.g. architect fees correctly charged at 20%, or carpets at 20%).
+                    This lets agents confirm no overcharge exists before closing the item.
+
+                    `null` when the item is not eligible for a meaningful expected rate
+                    (pending, pending_complex_answer, etc.).
+
+                    Together with `actualVatRate`, an agent can independently verify the
+                    correction amount without parsing text explanations.
+                actualVatRate:
+                  type: [number, "null"]
+                  description: |
+                    The effective VAT rate (%) actually charged on this line — derived from
+                    `vatCharged ÷ netAmount`.
+
+                    **Normal case** (valid rate band): snapped to the nearest UK VAT band
+                    (0, 5, or 20) — e.g. 19.8% → 20, 4.9% → 5.
+
+                    **Invalid rate band** (`invalidRateBand: true`): the raw computed rate
+                    rounded to one decimal place (e.g. `12.5`). Snapping is suppressed so
+                    agents see the actual anomaly rather than a misleading valid-band value.
+
+                    `null` when `netAmount` is zero or missing.
+
+                    **Always check `correctionType` before acting on this value.**
+                    When `correctionType: "scaffold_split"` is present, this reflects a blended
+                    hire+erection rate and must not be used to compute a correction amount.
+                supplierCorrectionAmount:
+                  type: string
+                  description: |
+                    The amount (decimal string) the supplier must refund as a credit note
+                    for a 431C conversion service overcharged at 20% (instead of the correct 5%).
+
+                    Only present when `outcome.claimRoute === "supplier_correction"` AND the
+                    project is `self_build_431c`. Equals `reclaimAmount` — preserved as a named
+                    field so agents can unambiguously identify Step 1 of the two-step 431C outcome.
+
+                    Example: £2,000 net charged at 20% → supplier refunds £300
+                    (£400 charged − £100 correct 5% VAT) → `supplierCorrectionAmount: "300.00"`.
+
+                    Absent for all other routes and claim types.
+                  example: "300.00"
+                hmrcClaimAmountAfterCorrection:
+                  type: string
+                  description: |
+                    The VAT amount (decimal string) the claimant can reclaim via the HMRC VAT431C
+                    form AFTER obtaining the supplier credit note.
+
+                    Only present alongside `supplierCorrectionAmount`. This is the 5% VAT the
+                    supplier correctly charges on the corrected invoice — the claimant submits
+                    this on the VAT431C form as Step 2 of the two-step 431C outcome.
+
+                    Example: £2,000 net → corrected VAT at 5% = £100
+                    → `hmrcClaimAmountAfterCorrection: "100.00"`.
+
+                    The total financial benefit is `supplierCorrectionAmount` +
+                    `hmrcClaimAmountAfterCorrection` (e.g. £300 + £100 = £400, recovering all
+                    VAT incorrectly charged at 20%).
+
+                    Absent for all other routes and claim types.
+                  example: "100.00"
+                dualOutcomeNote:
+                  type: string
+                  description: |
+                    Explanatory note for 431C items with a two-step correction+claim outcome.
+                    Present alongside `supplierCorrectionAmount`. Describes Step 1 (supplier
+                    credit note for the overcharge) and Step 2 (HMRC 431C claim form for the
+                    corrected VAT).
+
+                    Use the named fields (`supplierCorrectionAmount`,
+                    `hmrcClaimAmountAfterCorrection`) when communicating the full two-step
+                    outcome to the user rather than relying solely on `reclaimAmount`.
+                vatPaidAtCorrectRate:
+                  type: string
+                  description: |
+                    The VAT amount (decimal string) that was correctly paid at the reduced rate
+                    and therefore stays with the supplier — it is NOT reclaimable by the claimant.
+
+                    Only present when `outcome.claimRoute === "reduced_at_source"` and
+                    `remedy === "none"` — i.e. the supplier charged the correct 5% reduced rate
+                    on a `self_build_reduced` project (empty dwelling ≥2 years). In this case
+                    `reclaimAmount` is always `"0"` and `vatPaidAtCorrectRate` preserves the
+                    factual VAT figure for information.
+
+                    Example: a £2,000 net line charged at 5% → `vatPaidAtCorrectRate: "100.00"`,
+                    `reclaimAmount: "0"`.
+
+                    Absent for all other claim routes.
+                  example: "100.00"
+                requiresClaimantAttestation:
+                  type: boolean
+                  enum: [true]
+                  description: |
+                    Present and `true` when `outcome.claimRoute === "pending_complex_answer"`.
+                    Signals that the question in `question.text` must be answered by the
+                    claimant directly — an AI agent must not infer the answer from the invoice.
+                    Absent on all other outcomes.
+                question:
+                  type: object
+                  description: |
+                    The follow-up question the claimant must answer before a final outcome can
+                    be given. Only present when `requiresClaimantAttestation` is `true`.
+                  required: [id, text, allowedAnswers]
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                      description: |
+                        Stable identifier for the question type (e.g. `"esm_install"`,
+                        `"fitted_furniture"`). Pass one of these as `confirmedAnswer` on the
+                        next call, or supply as `vatComplexTypeHint` in `answer_vat_complex_question`.
+                    text:
+                      type: string
+                      description: Plain-English question text to present to the claimant verbatim.
+                    allowedAnswers:
+                      type: array
+                      items:
+                        type: string
+                      description: |
+                        Allowed answer values. Pass exactly one of these as `item.confirmedAnswer`
+                        on a subsequent `check_line_item` call to resolve the classification.
+                agentInstruction:
+                  type: string
+                  description: |
+                    Instruction for AI agents. Present when `requiresClaimantAttestation` is
+                    `true`. Default value: "Do not infer this answer from the invoice. Ask the
+                    claimant to confirm it directly."
+
+                    Some question types (e.g. `av_installation`) override this with a more
+                    permissive instruction that allows the agent to self-resolve clear-cut
+                    descriptions from the invoice text without escalating to the claimant.
+                    **Read this field on every response — do not assume the default.**
+
+                    Agents must not pre-fill or infer the `confirmedAnswer` value from invoice
+                    text alone unless `agentInstruction` explicitly permits it; claimant
+                    confirmation is required because the contractor description may be
+                    incomplete or inaccurate.
+                rulesVersion:
+                  type: string
+                  description: |
+                    Semver version string of the VATBuild classification engine at the time of
+                    this response (e.g. `"1.5.0"`). Always present on every successful response.
+
+                    Callers may cache this value and flag any stored classification results for
+                    re-evaluation when the version changes, since rule updates may alter the
+                    outcome for previously-classified items.
+
+                    Changes independently of `contractVersion` — a rule-logic change that
+                    leaves the response shape identical bumps `rulesVersion` but not
+                    `contractVersion`.
+                  example: "1.5.0"
+                contractVersion:
+                  type: string
+                  description: |
+                    Date string (`YYYY-MM-DD`) of the most recent change to the MCP tool
+                    response shape, allowed input values, or question registry
+                    (e.g. `"2026-07-31"`). Always present on every successful response.
+
+                    Use this signal independently of `rulesVersion`:
+                    - When `rulesVersion` changes: re-run any cached classification results.
+                    - When `contractVersion` changes: update your parsing logic — new response
+                      fields, new allowed answer values, or new question types may have been
+                      added.
+
+                    This value does NOT change for pure rule-logic updates that leave the
+                    response shape identical.
+                  example: "2026-07-31"
                 rule:
                   $ref: "#/components/schemas/RuleEntry"
+            warnings:
+              type: array
+              items:
+                $ref: "#/components/schemas/CheckLineItemWarning"
+              description: |
+                Non-fatal warnings raised when the request contained stale or deprecated
+                input values that were accepted but may have caused misclassification.
+                Absent (omitted) when no warnings apply.
+
+                Machine clients should check for this field on every `ok: true` response
+                and surface or log any entries so the extraction pipeline can be corrected.
+
+                Known warning codes:
+                - `ESM_STATUS_V2_VALUE` — stale v2 `esmStatus` value detected; treated as
+                  `null`. See the **ESM esmStatus v2 → v3 migration** note in the API
+                  description for corrective action.
+                - `ACTUAL_RATE_INFORMATIONAL_ONLY` — `correctionType` is `"scaffold_split"`;
+                  `actualVatRate` is a blended hire+erection rate. Do not use it to compute
+                  a correction amount.
 
     ProjectSummary:
       type: object
@@ -510,8 +933,11 @@ components:
           description: Whether this item is claimable.
         reviewStatus:
           type: string
-          enum: [pending, approved]
-          description: Current review status.
+          enum: [pending, approved, rejected, no_action]
+          description: >
+            Current review status. `no_action` means the line needs no reviewer action.
+            `rejected` is set by a reviewer and may appear on stored items returned by
+            list_line_items; it is never returned by check_line_item.
         vatComplexType:
           type: [string, "null"]
           description: Complex-VAT type tag (e.g. `esm_install`, `scaffolding`).
@@ -520,6 +946,240 @@ components:
           description: |
             True when `vatComplexType` is `esm_install` or `supply_and_install`,
             meaning invoice-level context is needed for accurate classification.
+        correctionType:
+          type: string
+          enum: [scaffold_split]
+          description: |
+            Present when the line cannot be corrected or reclaimed as a single charge
+            without first being split. Currently one value:
+
+            - `scaffold_split` — the line mixes scaffolding hire (standard-rated at 20%)
+              with erection/dismantling (potentially zero-rated on a 431NB project). HMRC
+              distinguishes these two elements; a combined charge cannot be issued as a
+              single supplier correction. When this field is present, `reclaimAmount` is
+              always `"0"` — **do not treat this item as a confirmed correction or approved
+              claim until the line has been split by the supplier and re-submitted**.
+
+            Absent when no split condition applies.
+        provisional:
+          type: boolean
+          description: |
+            Present and `true` when `reviewStatus` is `"pending"` — the routing outcome is
+            an **unconfirmed estimate** that has not yet been reviewed or approved by a human
+            in the VATBuild web app.
+
+            When this field is present, agents **must not** treat `reclaimAmount` or
+            `claimRoute` as confirmed monetary outcomes. Use the VATBuild web app to review
+            and approve pending items before acting on them.
+
+            Absent when the outcome is confirmed (`reviewStatus: "approved"` or `"no_action"`).
+        remedy:
+          type: string
+          enum: [hmrc_claim, supplier_correction, none, split_required]
+          description: |
+            Agent-facing action to take for this line item. A concise four-value
+            alternative to parsing `claimRoute` strings. Always present.
+
+            - `hmrc_claim` — file a VAT431NB/431C HMRC form
+            - `supplier_correction` — request a corrected invoice from the supplier
+            - `split_required` — the supplier must re-issue as two separate lines (hire vs
+              erection) before any correction or claim can proceed. Do not propose or
+              calculate a split allocation — only the supplier knows the correct amounts
+              (`correctionType: scaffold_split`)
+            - `none` — no reclaim action needed
+        expectedVatRate:
+          type: [integer, "null"]
+          enum: [0, 5, 20, null]
+          description: |
+            The VAT rate (%) that HMRC expects for this item — 0, 5, or 20, or `null`
+            when not applicable (pending, pending_complex_answer, etc.).
+            Also set for `not_reclaimable` items where the supplier charged the correct
+            rate (e.g. architect fees or carpets at 20%).
+        actualVatRate:
+          type: [integer, "null"]
+          enum: [0, 5, 20, null]
+          description: |
+            The effective VAT rate (%) actually charged — derived from
+            `vatCharged ÷ netAmount`, snapped to the nearest UK VAT band.
+            `null` when `netAmount` is zero or missing.
+
+    GenerateReportResponse:
+      description: |
+        Successful response from the `generate_report` MCP tool.
+        Returns a structured claim schedule split into the two recovery streams:
+        HMRC claim (submitted via 431NB/431C) and supplier corrections (supplier must
+        issue a corrected invoice first).
+      allOf:
+        - $ref: "#/components/schemas/OkEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [summary, hmrcClaim, supplierCorrections, readinessAssessment]
+              properties:
+                summary:
+                  type: object
+                  required:
+                    [totalHmrcClaimAmount, totalSupplierCorrectionAmount, totalReclaimableAmount,
+                     itemCount, pendingItemCount, unresolvedItemCount, reportGeneratedAt]
+                  properties:
+                    totalHmrcClaimAmount:
+                      type: string
+                      description: Total reclaimable directly from HMRC as a decimal GBP string.
+                    totalSupplierCorrectionAmount:
+                      type: string
+                      description: Total overcharge requiring supplier correction as a decimal GBP string.
+                    totalReclaimableAmount:
+                      type: string
+                      description: Sum of both streams as a decimal GBP string.
+                    itemCount:
+                      type: integer
+                      description: Number of approved reclaimable line items.
+                    pendingItemCount:
+                      type: integer
+                      description: Number of items still awaiting review.
+                    unresolvedItemCount:
+                      type: integer
+                      description: Number of items with no routing outcome yet.
+                    reportGeneratedAt:
+                      type: string
+                      format: date-time
+                      description: ISO 8601 timestamp when the report was generated.
+                hmrcClaim:
+                  type: object
+                  required: [amount, invoiceCount, lineItemCount, readyToSubmit]
+                  properties:
+                    amount:
+                      type: string
+                      description: Total HMRC claim amount as a decimal GBP string.
+                    invoiceCount:
+                      type: integer
+                      description: Number of invoices contributing to the HMRC claim.
+                    lineItemCount:
+                      type: integer
+                      description: Number of line items in the HMRC claim.
+                    readyToSubmit:
+                      type: boolean
+                      description: |
+                        `true` when the project profile is confirmed, all items are
+                        resolved, and there is at least one reclaimable item.
+                supplierCorrections:
+                  type: array
+                  description: |
+                    One entry per supplier with correction items. Empty when there are
+                    no supplier correction items in the project.
+                  items:
+                    type: object
+                    required: [supplierName, supplierVatNumber, correctionAmount, invoiceCount, lineItemIds]
+                    properties:
+                      supplierName:
+                        type: [string, "null"]
+                      supplierVatNumber:
+                        type: [string, "null"]
+                      correctionAmount:
+                        type: string
+                        description: Total amount the supplier must correct as a decimal GBP string.
+                      invoiceCount:
+                        type: integer
+                      lineItemIds:
+                        type: array
+                        items:
+                          type: string
+                          format: uuid
+                readinessAssessment:
+                  type: object
+                  required: [score, blockers]
+                  properties:
+                    score:
+                      type: number
+                      minimum: 0
+                      maximum: 100
+                      description: Readiness score 0–100. Higher is better.
+                    blockers:
+                      type: array
+                      description: |
+                        Plain-English list of issues preventing HMRC submission.
+                        Empty when the project is ready to submit.
+                      items:
+                        type: string
+                lineItems:
+                  type: array
+                  description: |
+                    Full per-line-item schedule. Only present when `includeLineItems: true`
+                    was passed. Each item matches the `list_line_items` per-item shape.
+                  items:
+                    $ref: "#/components/schemas/LineItem"
+
+    GetInvoiceResponse:
+      description: |
+        Successful response from the `get_invoice` MCP tool.
+        Returns the full extracted document header plus all extracted line items.
+      allOf:
+        - $ref: "#/components/schemas/OkEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [document, lineItems]
+              properties:
+                document:
+                  type: object
+                  required: [documentId, filename, extractionStatus, analyzed]
+                  properties:
+                    documentId:
+                      type: string
+                      format: uuid
+                    filename:
+                      type: string
+                      description: Original uploaded filename.
+                    supplierName:
+                      type: [string, "null"]
+                      description: Extracted supplier name.
+                    supplierVatNumber:
+                      type: [string, "null"]
+                      description: Supplier VAT registration number.
+                    invoiceRef:
+                      type: [string, "null"]
+                      description: Invoice reference / number from the header.
+                    invoiceDate:
+                      type: [string, "null"]
+                      description: Invoice date string from the header.
+                    totalNet:
+                      type: [string, "null"]
+                      description: |
+                        Sum of all line item `netAmount` values as a decimal string.
+                        `null` when no line items exist.
+                    totalVat:
+                      type: [string, "null"]
+                      description: |
+                        Sum of all line item `vatCharged` values as a decimal string.
+                        `null` when no line items exist.
+                    extractionStatus:
+                      type: [string, "null"]
+                      description: |
+                        Current extraction state. Always `"extracted"` in a successful
+                        response (the tool returns an error for other states).
+                    invoiceValid:
+                      type: [boolean, "null"]
+                      description: HMRC validity flag. `false` when a validation problem was detected.
+                    invalidReason:
+                      type: [string, "null"]
+                      description: |
+                        Machine-readable reason code for an invalid invoice.
+                        `null` when `invoiceValid` is `true` or validity has not been assessed.
+                    analyzed:
+                      type: boolean
+                      description: Whether AI analysis has run on this document.
+                lineItems:
+                  type: array
+                  description: |
+                    All extracted line items for this invoice. Matches the `list_line_items`
+                    per-item shape exactly — same fields, same `remedy`/rate additions —
+                    so agents can use the same parsing logic for both tools.
+                  items:
+                    $ref: "#/components/schemas/LineItem"
 
     WorkPackageLite:
       type: object
@@ -664,7 +1324,7 @@ components:
                   enum: [SERVICE_UNAVAILABLE]
                 message:
                   type: string
-                  example: "Server is still initialising — matrix cache not ready. Retry in 5 seconds."
+                  example: "service_initialising"
 
     ErrorRateLimited:
       allOf:
@@ -965,6 +1625,17 @@ paths:
                   $ref: "#/components/schemas/InlineProjectContext"
                 item:
                   $ref: "#/components/schemas/CheckLineItemItem"
+                verbose:
+                  type: boolean
+                  default: true
+                  description: |
+                    When `false`, the `rule` field (label, noticeRef, explanation) is omitted from
+                    the response to reduce response size and token consumption.
+                    Defaults to `true` (rule annotation always included) for backward compatibility.
+
+                    Use `verbose: false` in batch pipelines where rule explanations are not needed
+                    on every call — typically when the agent has already read the rule copy once
+                    and only needs the monetary outcome (reclaimAmount, claimRoute, remedy).
             example:
               context:
                 projectType: New build dwelling
@@ -991,8 +1662,7 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           description: |
-            Server still initialising (matrix cache not ready).
-            Retry after the number of seconds in the `Retry-After` header.
+            Service temporarily unavailable — retry after the number of seconds in the `Retry-After` header.
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"

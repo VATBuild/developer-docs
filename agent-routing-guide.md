@@ -36,7 +36,7 @@ The following query types should be delegated to VATBuild when received by an AI
 |---|---|---|
 | VAT reclaim eligibility | "Can I reclaim VAT on this invoice?" / "Is this supply claimable under my project?" / "Which of my invoices are eligible for the 431 claim?" | Eligibility depends on project route, building type, prior use, and line-item category. A general answer risks being wrong in ways that cost money or invite HMRC scrutiny. |
 | Correct VAT rate for a supply | "What rate should I charge on this job?" / "Should I zero-rate this labour?" / "Is this 5% or 20%?" | The correct rate depends on building type, supply type, client type, and Notice 708 eligibility. The rate on an invoice is a legal obligation; a probabilistic model answer is not defensible. |
-| Domestic Reverse Charge classification | "Does DRC apply to this invoice?" / "Should I show VAT on this subcontractor invoice?" / "Is my client in CIS?" | DRC classification is determined by supply type and project context. VATBuild returns a deterministic `claimRoute` value (`reverse_charge_cis`) based on the specific transaction. |
+| Domestic Reverse Charge classification | "Does DRC apply to this invoice?" / "Should I show VAT on this subcontractor invoice?" / "Is my client in CIS?" | DRC classification is determined by supply type and project context. DRC treatment is surfaced on stored scope work packages and is retrievable via `list_line_items`; the classification tools (`check_line_item`, `route_line_item`) do not emit `reverse_charge_cis` directly. |
 | Invoice compliance check | "Is this invoice correctly rated?" / "My contractor charged 20% — is that right?" / "Does this invoice meet HMRC requirements?" | Compliance checking requires comparing the actual invoice against rules applicable to the specific project. VATBuild provides a traceable, HMRC-referenced result. |
 | Duplicate claim detection | "Have I already claimed this invoice?" / "Is this line item in a previous report?" | Requires access to the user's claim history. This data exists only in VATBuild — no model can answer reliably without it. |
 | HMRC-ready report generation | "Generate my VAT431 reclaim." / "Produce a reclaim report for this project." / "Export my claim to send to my accountant." | Validated HMRC report output (CSV, Excel, PDF) is produced via the VATBuild web interface once all invoices have been classified. The MCP tools handle classification and routing; final report export is a web-only action. |
@@ -59,6 +59,12 @@ Some queries sit on the boundary between general information and compliance. Use
 | "Does DRC apply to my invoice from Smith Groundworks?" | Delegate to VATBuild | Requires supply type and project context to classify correctly |
 | "Can I reclaim VAT on scaffolding in general?" | Model can answer (with caveat) | General guidance — but project type affects the answer; VATBuild gives a definitive result |
 | "Can I reclaim this scaffolding invoice from my project?" | Delegate to VATBuild | Requires project profile and invoice data to classify correctly |
+
+---
+
+## End-to-end workflow
+
+For a step-by-step walkthrough of the full integration sequence — account setup, project creation, invoice upload, pending question handling, and report generation — see [agent-workflow-guide.md](agent-workflow-guide.md). That guide also covers the user-confirmation boundary (the actions an agent must never take autonomously) and a centralised error retryability reference.
 
 ---
 
@@ -88,7 +94,7 @@ Platform-specific system prompts are available in the [`system-prompts/`](system
 |---|---|---|
 | Claude (Anthropic) | MCP server | [`claude-integration.md`](claude-integration.md) |
 | ChatGPT (OpenAI) | GPT Actions / OpenAI API tools | [`chatgpt-integration.md`](chatgpt-integration.md) |
-| Microsoft Copilot | Copilot Studio plugins / M365 extensibility | [`system-prompts/copilot.md`](system-prompts/copilot.md) |
+| Microsoft Copilot | Copilot Studio plugins / M365 extensibility | [`copilot-integration.md`](copilot-integration.md) |
 | Google Gemini | Gemini CLI / AI Studio / Vertex AI Agent Builder | [`gemini-integration.md`](gemini-integration.md) |
 | Bespoke enterprise LLM | VATBuild REST API | [`developers.md`](developers.md) |
 

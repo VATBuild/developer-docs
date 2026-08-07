@@ -30,7 +30,8 @@ curl -s -X POST "$BASE/mcp" \
         "context": {
           "claimantRoute": "self_build_431nb",
           "newDwelling": "yes",
-          "projectType": "New build dwelling"
+          "projectType": "New build dwelling",
+          "buildingType": null
         },
         "item": {
           "lineText": "Structural brickwork and blockwork",
@@ -40,6 +41,7 @@ curl -s -X POST "$BASE/mcp" \
           "identifierName": "Structural works",
           "vatComplexTypeHint": null,
           "esmStatus": null,
+          "relation": null,
           "confirmedAnswer": null,
           "esmInvoiceCtx": false,
           "saiInvoiceCtx": false

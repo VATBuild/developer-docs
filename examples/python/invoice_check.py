@@ -134,7 +134,7 @@ def claim_route_label(claim_route: str) -> str:
         "input_tax_blocked": "Blocked",
         "split_required": "Split required",
         "esm_zero_rate": "ESM zero-rate",
-        "reverse_charge_cis": "Reverse charge (CIS)",
+        "reverse_charge_cis": "Reverse charge (CIS)",  # stored-only: not returned by check_line_item or route_line_item
         "pending": "Pending (more context needed)",
         "pending_complex_answer": "Awaiting confirmation",
         "outside_scope": "Outside scope",

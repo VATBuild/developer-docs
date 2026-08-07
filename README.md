@@ -26,7 +26,7 @@ VATBuild exposes a REST API and an MCP (Model Context Protocol) server so that A
 ### REST quick-start
 
 ```bash
-curl -s -X POST https://api.vatbuild.com/api/v1/check-line-item \
+curl -s -X POST https://vatbuild.com/api/v1/check-line-item \
   -H "Content-Type: application/json" \
   -d '{
     "context": {
@@ -90,6 +90,7 @@ See [mcp/README.md](mcp/README.md) for Claude Desktop configuration.
 | [claude-integration.md](claude-integration.md) | Full Claude Desktop / Cursor / Zed integration guide — config, agent workflow, OAuth/PKCE |
 | [chatgpt-integration.md](chatgpt-integration.md) | Full ChatGPT desktop / in-browser / Custom GPT Actions integration guide |
 | [gemini-integration.md](gemini-integration.md) | Full Gemini CLI / AI Studio / Vertex AI Agent Builder integration guide |
+| [copilot-integration.md](copilot-integration.md) | Full GitHub Copilot Chat / Copilot Studio / M365 extensibility integration guide |
 | [mcp/claude-config.json](mcp/claude-config.json) | Claude Desktop MCP configuration |
 | [mcp/README.md](mcp/README.md) | MCP setup guide |
 | [CHANGELOG.md](CHANGELOG.md) | API changelog (Keep a Changelog format) |
