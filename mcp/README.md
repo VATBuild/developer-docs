@@ -34,10 +34,10 @@ Sign up at [vatbuild.com](https://vatbuild.com), go to **Settings → API Keys**
 1. Call `create_account` — VATBuild sends a **confirmation email**. No API key is returned and no account is created until the user clicks the link.
 2. Once the user confirms their email, call `authenticate_account` with the same address — returns a `user_code` and `request_id`.
 3. Display the `user_code` to the user and ask them to check their email and click "Approve API access" (the approval page shows the same code for verification).
-4. Poll `poll_authentication` every 3–5 seconds — once the user approves, it returns `{ status: "ready", api_key }`.
-5. Inject `api_key` as `Authorization: Bearer` on all subsequent calls. Never pass it as a tool argument.
+4. Poll `poll_authentication` every 3–5 seconds — once the user approves, it returns `{ status: "ready", key_retrieval_url }`.
+5. Give the user `key_retrieval_url` to open in their browser — the page shows the API key and config snippet. Never pass the key as a tool argument.
 
-> **Note for MCP session clients (Claude Desktop, ChatGPT connector):** Session clients can complete the `initialize` handshake without credentials and call `check_line_item` with no key. Auth is enforced per-tool: calling a gated tool without a key returns HTTP 200 with a `registration_required` payload; calling one with an invalid, expired, or revoked Bearer token returns HTTP 401 with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728), triggering OAuth discovery. Supply a key to use the project tools — a key is no longer needed merely to connect. Option C (device-code flow) works for session clients too, not just stateless callers.
+> **Note for MCP session clients (Claude Desktop, ChatGPT connector):** Session clients can complete the `initialize` handshake without credentials and call `check_line_item` with no key. Auth is enforced per-tool: calling a gated tool without a valid Bearer token returns HTTP 401 with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728), triggering OAuth discovery. Claude Desktop handles this automatically by opening a browser for the PKCE consent flow. Option C (device-code flow) is also available for clients that cannot use OAuth.
 
 ---
 
@@ -79,9 +79,9 @@ A VATBuild API key grants access to tools within its granted scopes:
 - `jobs:read` — poll extraction job status via the REST API (`GET /api/v1/jobs/{jobId}`)
 - `invoices:write` — submit invoice data (`submit_invoice_data`) and lock/manage invoices via the REST API. Use this for upload-only keys that should not grant manual line-item override access.
 
-`check_line_item`, `create_account`, and `authenticate_account` are publicly accessible without any key via **stateless HTTP**. `check_account_status` requires a Bearer key but returns a structured `unauthenticated` error (not HTTP 401) when called without one. All other tools return a structured `registration_required` payload (HTTP 200, not 401) when called without a valid key, so AI agents can present a signup prompt rather than an error.
+`check_line_item`, `create_account`, `authenticate_account`, `poll_authentication`, and `check_account_status` are publicly accessible without any key. All other tools require authentication: calling a gated tool without a valid Bearer token returns **HTTP 401** with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728). OAuth-capable clients (Claude Desktop, ChatGPT) use this 401 to trigger automatic discovery and drive the PKCE browser flow — no agent intervention needed.
 
-> **Note for MCP session clients:** Session clients can complete the `initialize` handshake without credentials and call `check_line_item` with no key. Auth is enforced per-tool: calling a gated tool without a key returns HTTP 200 with a `registration_required` payload; calling one with an invalid, expired, or revoked Bearer token returns HTTP 401 with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728), triggering OAuth discovery. A key is needed only to use the project tools.
+> **Note for MCP session clients:** Session clients can complete the `initialize` handshake without credentials and call `check_line_item` with no key. Auth is enforced per-tool: calling a gated tool without a valid Bearer token returns HTTP 401 + `WWW-Authenticate`, triggering OAuth discovery. Claude Desktop handles this automatically by opening a browser for the PKCE consent flow. A Bearer token is needed only to use the project tools.
 
 ---
 
@@ -218,7 +218,7 @@ All 429 responses include a `Retry-After` header. When the daily cap is reached,
 | `403 Forbidden` | Browser-origin request blocked | Use a non-browser client; MCP is server-to-server only |
 | `429 Too Many Requests` | Rate limit exceeded | Wait for `Retry-After` seconds before retrying |
 | `503 Service Unavailable` | Server still initialising on cold start | Retry in 5 seconds |
-| Authenticated tool returns `registration_required` | Bearer key missing or revoked | Check your API key in Settings → API Keys on vatbuild.com |
+| `401 Unauthorized` on a gated tool call | Bearer token missing or revoked | OAuth clients re-trigger discovery automatically; for API-key users, check Settings → API Keys on vatbuild.com |
 
 ---
 

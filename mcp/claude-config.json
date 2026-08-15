@@ -2,10 +2,7 @@
   "mcpServers": {
     "vatbuild": {
       "type": "http",
-      "url": "https://vatbuild.com/mcp",
-      "headers": {
-        "Authorization": "Bearer <YOUR_VATBUILD_API_KEY>"
-      }
+      "url": "https://vatbuild.com/mcp"
     }
   }
 }

@@ -41,7 +41,7 @@ Keys are shown only once — copy and store them securely.
 **Option C — Device-code flow via MCP (new or existing account):**  
 `create_account` and `authenticate_account` are public tools (no key required).
 
-> **Note for Claude Desktop and other session MCP clients:** Session clients can complete the `initialize` handshake without credentials and call `check_line_item` with no key. Auth is enforced per-tool: calling a gated tool without a key returns HTTP 200 with a `registration_required` payload; calling one with an invalid, expired, or revoked Bearer token returns HTTP 401 with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728), triggering OAuth discovery. A key is needed only to use the project tools. Option C (device-code flow) is available to all callers including session clients.
+> **Note for Claude Desktop and other session MCP clients:** Session clients can complete the `initialize` handshake without credentials and call `check_line_item` with no key. Auth is enforced per-tool: calling a gated tool without a valid Bearer token returns HTTP 401 with `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728), triggering OAuth discovery. Claude Desktop handles this automatically by opening a browser for the PKCE consent flow. Option C (device-code flow) is also available to all callers.
 
 - **New account:** Call `create_account` — VATBuild sends a confirmation email. **No API key
   is returned and no account is created until the user clicks the link.** Once confirmed,
@@ -51,17 +51,15 @@ Keys are shown only once — copy and store them securely.
 Both paths complete the same way: `authenticate_account` returns a `user_code` and
 `request_id`. Display the `user_code` to the user, ask them to check their email and
 click "Approve API access", then poll `poll_authentication` with the `request_id`
-every 3–5 seconds. Once approved, the tool returns `{ status: "ready", api_key,
-setup_instructions }` — display the key to the user and direct them to paste it into
-their Claude Desktop (or Cursor/Zed) config file using the `setup_instructions`
-provided. Claude Desktop reads its config at startup and cannot install a key received
-at runtime — the user must paste it manually and restart the client. Never pass the
-key as a tool argument.
+every 3–5 seconds. Once approved, the tool returns `{ status: "ready", key_retrieval_url }` —
+give the user `key_retrieval_url` and ask them to open it in their browser. The page
+shows their API key and the ready-to-paste config snippet. Never display the key in
+the chat and never pass it as a tool argument. After adding the key the user must
+fully quit and relaunch the client (closing the chat window is not sufficient).
 
-> **Why not inject automatically?** Claude Desktop, ChatGPT, and Gemini CLI all read
-> the `Authorization` header from a static config file at startup. An agent receiving
-> `api_key` from `poll_authentication` has no standard mechanism to inject it into the
-> live MCP session transport — it must be placed in the config file by the user.
+> **Note:** Claude Desktop supports OAuth 2.1 / PKCE (Option A above) and drives the
+> browser consent flow automatically — no API key needs to be placed in the config.
+> The device-code flow (Option C) is available for clients that cannot use OAuth.
 
 ---
 
@@ -78,26 +76,24 @@ Claude Desktop reads MCP server configuration from `claude_desktop_config.json`.
 **Linux:**  
 `~/.config/Claude/claude_desktop_config.json`
 
-Add (or merge) the following into the `mcpServers` object, replacing
-`vb_live_YOUR_API_KEY_HERE` with your actual VATBuild API key:
+Add (or merge) the following into the `mcpServers` object:
 
 ```json
 {
   "mcpServers": {
     "vatbuild": {
       "type": "http",
-      "url": "https://vatbuild.com/mcp",
-      "headers": {
-        "Authorization": "Bearer vb_live_YOUR_API_KEY_HERE"
-      }
+      "url": "https://vatbuild.com/mcp"
     }
   }
 }
 ```
 
-Quit and restart Claude Desktop after saving (quit and relaunch — a window
-close is not sufficient). On next launch, VATBuild tools are
-available in the tool picker. Try:
+No API key is needed in the config — Claude Desktop auto-discovers the OAuth
+endpoints and opens a browser window for sign-in on first use. Quit and restart
+Claude Desktop after saving the config file (quit and relaunch — a window
+close is not sufficient). On next launch, VATBuild tools are available and
+the browser sign-in prompt appears automatically. Try:
 
 ```
 Use the check_line_item tool to classify "Supply and fit underfloor heating" for a
@@ -239,13 +235,11 @@ Step 1 — create_account → authenticate_account → poll_authentication
 
   Poll poll_authentication every 3–5 s until status is "ready":
   Input:  { "request_id": "..." }
-  Output: { "status": "ready", "api_key": "vb_live_...", "setup_instructions": { ... } }
-  → Display the api_key to the user. Direct them to paste it into their Claude Desktop
-    config file (setup_instructions.claude_desktop has the exact snippet and path).
-    Claude Desktop reads the config at startup; the user must restart it after saving.
-    Never pass the key as a tool argument.
-    If using a custom MCP client that supports dynamic Bearer injection, pass the key
-    as Authorization: Bearer on subsequent calls instead of editing a config file.
+  Output: { "status": "ready", "key_retrieval_url": "https://vatbuild.com/..." }
+  → Give the user key_retrieval_url and ask them to open it in their browser.
+    The page shows the API key and the ready-to-paste config snippet.
+    Do NOT display the key in the chat. After adding the key the user must
+    fully quit and relaunch the client. Never pass the key as a tool argument.
 
 Step 2 — set_up_project
   Input:  { "claimantRoute": "self_build_431nb", "buildingType": "detached house",

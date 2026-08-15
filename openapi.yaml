@@ -70,8 +70,9 @@ info:
 
     1. **MCP device-code flow (AI agents):** Call the `authenticate_account` MCP tool → receive
        a `request_id` → poll `poll_authentication` every 3–5 s → when the user clicks the magic
-       link, the response contains `{ status: "ready", api_key }` → use `api_key` as the Bearer
-       token. Keys created this way carry all scopes.
+       link, the response contains `{ status: "ready", key_retrieval_url }` → the user opens
+       that URL in their browser to retrieve the API key, then uses it as the Bearer token.
+       Keys created this way carry all scopes.
     2. **Account creation:** Call the `create_account` MCP tool → the `apiKey` field in the
        response is immediately usable.
     3. **Web app:** Copy from **Account → API Keys** in the VATBuild web app.
@@ -1311,6 +1312,34 @@ components:
                   description: Semicolon-separated list of field-level Zod validation errors.
                   example: "item.netAmount: Expected string, received number"
 
+    ErrorCheckLineItemBadRequest:
+      description: |
+        Error shape for `POST /api/v1/check-line-item` 400 responses.
+        Narrows `error.code` to the three codes this endpoint can return.
+      allOf:
+        - $ref: "#/components/schemas/ErrorEnvelope"
+        - type: object
+          properties:
+            error:
+              type: object
+              properties:
+                code:
+                  type: string
+                  enum: [INVALID_INPUT, MISSING_CLAIMANT_ROUTE, ROUTE_NOT_SUPPORTED]
+                  description: |
+                    Machine-readable error code. One of:
+                    - `INVALID_INPUT` — Zod schema validation failed; `message` is a
+                      semicolon-separated list of field-level errors.
+                    - `MISSING_CLAIMANT_ROUTE` — `context.claimantRoute` was absent or null.
+                      Pass the project's claimant route (e.g. `"self_build_431nb"`).
+                    - `ROUTE_NOT_SUPPORTED` — `context.claimantRoute` is a recognised value
+                      but is not yet accepted as input (e.g. `"developer"`, `"contractor"`,
+                      `"reverse_charge_cis"`). See `claimantRoute` description for details.
+                message:
+                  type: string
+                  description: Human-readable detail or semicolon-separated Zod field errors.
+                  example: "context.claimantRoute is required."
+
     ErrorServiceUnavailable:
       allOf:
         - $ref: "#/components/schemas/ErrorEnvelope"
@@ -1550,6 +1579,17 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorInvalidInput"
 
+    CheckLineItemBadRequest:
+      description: |
+        Request validation failed for `POST /api/v1/check-line-item`.
+        `error.code` distinguishes three cases: Zod field-level errors (`INVALID_INPUT`),
+        missing `context.claimantRoute` (`MISSING_CLAIMANT_ROUTE`), and an unsupported
+        route value (`ROUTE_NOT_SUPPORTED`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorCheckLineItemBadRequest"
+
     RateLimited:
       description: Per-IP or per-key rate limit exceeded.
       headers:
@@ -1622,7 +1662,13 @@ paths:
               required: [context, item]
               properties:
                 context:
-                  $ref: "#/components/schemas/InlineProjectContext"
+                  allOf:
+                    - $ref: "#/components/schemas/InlineProjectContext"
+                    - type: object
+                      required: [claimantRoute]
+                      description: |
+                        `claimantRoute` is required for this endpoint. Omitting it returns
+                        HTTP 400 with `error.code: "MISSING_CLAIMANT_ROUTE"`.
                 item:
                   $ref: "#/components/schemas/CheckLineItemItem"
                 verbose:
@@ -1655,7 +1701,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CheckLineItemResponse"
         "400":
-          $ref: "#/components/responses/InvalidInput"
+          $ref: "#/components/responses/CheckLineItemBadRequest"
         "429":
           $ref: "#/components/responses/CheckLineItemRateLimited"
         "500":

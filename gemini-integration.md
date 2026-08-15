@@ -49,17 +49,11 @@ Keys are shown only once — copy and store them securely.
 Both paths complete the same way: `authenticate_account` returns a `user_code` and
 `request_id`. Display the `user_code` to the user, ask them to check their email and
 click "Approve API access", then poll `poll_authentication` with the `request_id`
-every 3–5 seconds. Once approved, the tool returns `{ status: "ready", api_key,
-setup_instructions }` — display the key to the user and direct them to paste it into
-`~/.gemini/settings.json` using the `setup_instructions` provided. Gemini CLI reads
-its config at startup and cannot install a key received at runtime — the user must
-paste it manually and start a new `gemini` session. Never pass the key as a tool
-argument.
-
-> **Why not inject automatically?** Claude Desktop, ChatGPT, and Gemini CLI all read
-> the `Authorization` header from a static config file at startup. An agent receiving
-> `api_key` from `poll_authentication` has no standard mechanism to inject it into the
-> live MCP session transport — it must be placed in the config file by the user.
+every 3–5 seconds. Once approved, the tool returns `{ status: "ready", key_retrieval_url }` —
+give the user `key_retrieval_url` and ask them to open it in their browser. The page
+shows their API key and the ready-to-paste config snippet for `~/.gemini/settings.json`.
+Never display the key in the chat and never pass it as a tool argument. After adding
+the key the user must start a new `gemini` session.
 
 ---
 
@@ -342,13 +336,11 @@ Step 1 — create_account → authenticate_account → poll_authentication
 
   Poll poll_authentication every 3–5 s until status is "ready":
   Input:  { "request_id": "..." }
-  Output: { "status": "ready", "api_key": "vb_live_...", "setup_instructions": { ... } }
-  → Display the api_key to the user. Direct them to paste it into ~/.gemini/settings.json
-    (setup_instructions.gemini_cli has the exact JSON snippet).
-    Gemini CLI reads the config at startup; the user must start a new session after saving.
-    Never pass the key as a tool argument.
-    If using a custom MCP client that supports dynamic Bearer injection, pass the key
-    as Authorization: Bearer on subsequent calls instead of editing a config file.
+  Output: { "status": "ready", "key_retrieval_url": "https://vatbuild.com/..." }
+  → Give the user key_retrieval_url and ask them to open it in their browser.
+    The page shows the API key and the ready-to-paste config snippet.
+    Do NOT display the key in the chat. After adding the key the user must
+    start a new gemini session. Never pass the key as a tool argument.
 
 Step 2 — set_up_project
   Input:  { "claimantRoute": "self_build_431nb", "buildingType": "detached house",

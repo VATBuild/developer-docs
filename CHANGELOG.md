@@ -7,6 +7,44 @@ The API is versioned at `/api/v1/`. Breaking changes require a version bump to `
 
 ---
 
+## [1.1.0] — 2026-08-07
+
+### Changed
+
+#### REST API — `POST /api/v1/check-line-item` now requires `context.claimantRoute` *(breaking)*
+
+`context.claimantRoute` is now a **required** field on `POST /api/v1/check-line-item`. Requests that omit it or pass `null` return HTTP 400 with `error.code: "MISSING_CLAIMANT_ROUTE"`.
+
+Previously the field was accepted but optional; callers that omitted it received a silently degraded classification result (the classifier fell through to a default path). This change makes the requirement explicit so integration pipelines can detect and fix missing context rather than silently misclassifying items.
+
+**Action required:** Ensure every `POST /api/v1/check-line-item` request includes `context.claimantRoute` set to one of the accepted values: `self_build_431nb`, `self_build_431c`, `self_build_standard`, or `self_build_reduced`.
+
+#### REST API — New error codes on `POST /api/v1/check-line-item`
+
+Two new `error.code` values are now returned by `POST /api/v1/check-line-item` alongside the existing `INVALID_INPUT`:
+
+| `error.code` | HTTP status | Meaning |
+|---|---|---|
+| `MISSING_CLAIMANT_ROUTE` | 400 | `context.claimantRoute` was absent or null. |
+| `ROUTE_NOT_SUPPORTED` | 400 | `context.claimantRoute` is a recognised value (`developer`, `contractor`, `reverse_charge_cis`) but is not yet accepted as input to this endpoint. |
+
+The OpenAPI spec's 400 response for this endpoint now lists all three codes in the `error.code` enum so generated clients can branch on them.
+
+#### MCP — `poll_authentication` response shape *(breaking for clients reading `api_key` or `setup_instructions`)*
+
+The `status: "ready"` response from the `poll_authentication` MCP tool no longer includes `api_key` or `setup_instructions`. These fields have been replaced by `key_retrieval_url`:
+
+| Removed field | Replacement |
+|---|---|
+| `api_key` | `key_retrieval_url` — a one-time browser URL the user opens to retrieve their key |
+| `setup_instructions` | Config snippets are now shown on the key-retrieval page, not in the tool response |
+
+**Action required:** Update any agent workflow that reads `response.api_key` from `poll_authentication`. Instead, surface `key_retrieval_url` to the user and instruct them to open it in a browser to retrieve their key and copy-paste the MCP config snippet.
+
+The `status: "denied"` outcome is also now documented as a possible response value.
+
+---
+
 ## [1.0.3] — 2026-07-30
 
 ### Added

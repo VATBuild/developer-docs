@@ -60,8 +60,8 @@ The MCP client drives the browser-based flow automatically via RFC 9728 discover
 1. `create_account` → user clicks confirmation email
 2. `authenticate_account` → returns `request_id`
 3. User clicks magic link in email
-4. `poll_authentication({ request_id })` every 3–5 s → returns `{ status: "ready", api_key }`
-5. Inject `api_key` as `Authorization: Bearer` — never pass it as a tool argument
+4. `poll_authentication({ request_id })` every 3–5 s → returns `{ status: "ready", key_retrieval_url }`
+5. Give the user `key_retrieval_url` to open in their browser — shows the API key and config snippet; never pass the key as a tool argument
 
 **Web dashboard:**
 User copies key from **Account → API Keys** and pastes into client config out-of-band.

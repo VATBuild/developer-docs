@@ -109,6 +109,7 @@ Some categories are permanently blocked from reclaim under any route — no conf
 |---|---|---|
 | Domestic appliances / white goods (fridges, freezers, washing machines, ovens, hobs, range cookers, dishwashers, tumble dryers) | Notice 708 §§13.6, 13.9 | Boilers, heat pumps, and other heating appliances are qualifying items under Notice 708 and are not blocked |
 | Outdoor leisure facilities (swimming pools, hot tubs, jacuzzis, tennis courts) | Notice 708 §3.3.5 | Indoor pools forming part of the dwelling fabric are not blocked |
+| Garden water features and ornamental ponds (ornamental ponds, wildlife ponds, garden ponds, water features, garden fountains, decorative fountains) | Notice 708 §3.3.5 | No carve-out — decorative garden water elements are not qualifying construction works |
 | Electrically operated / motorised blinds and shutters | HMRC DIY disallowable list (March 2025) | Manual non-motorised blinds remain reclaimable |
 | Purchased plant, tools, and equipment (cement mixers, power tools, wheelbarrows) | HMRC DIY disallowable list | Plant hired with an operator follows the `plant_hire` vatComplexType path |
 | Demolition or site investigation before planning permission was granted | Notice 708 §3.3.6 | Post-planning demolition is zero-rated on 431NB |

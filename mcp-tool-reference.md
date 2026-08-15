@@ -210,11 +210,12 @@ Not all MCP hosts can use a key obtained at runtime through the device-code flow
 | Custom / scripted client | **Yes** — can set `Authorization` header dynamically | Device-code flow works end-to-end |
 
 When `poll_authentication` returns `{ status: "ready" }`, the response includes a
-`setup_instructions` object with host-specific config snippets. Quote the snippet for
-the user's client **verbatim** — do not paraphrase. Each client entry includes a
-`restart_note` with the exact quit method for that platform. The user must **fully
-quit** the client (not just close the chat window — closing the window alone leaves the
-process running and picks up the old config), then relaunch it. After relaunch, call
+`key_retrieval_url` — a one-time browser link. Give this URL to the user and ask them
+to open it in their browser. The page shows their API key and a ready-to-paste config
+snippet for their MCP client. **Do NOT display the key in the chat transcript.**
+The user must paste the key into their host config file, then **fully quit** the client
+(not just close the chat window — closing the window alone leaves the process running
+and picks up the old config), then relaunch it. After relaunch, call
 `check_account_status` to confirm the correct account is active. Standard hosts cannot
 self-configure at runtime.
 
@@ -236,15 +237,14 @@ and the per-client integration guides for setup steps.
 **Option B — device-code flow (for custom / scripted MCP clients):**
 
 1. Call `authenticate_account` with the user's email address.
-2. The tool returns a `request_id` and sends a one-time magic link to the user's inbox.
-3. Ask the user to click the link.
+2. The tool returns a `user_code`, `request_id`, and `poll_hint`; a one-time magic link is sent to the user's inbox.
+3. Show the `user_code` to the user and ask them to check their email and click "Approve API access".
 4. Poll `poll_authentication({ request_id })` every 3–5 seconds.
-5. When the user clicks, the response becomes `{ status: "ready", api_key, setup_instructions }`.
-6. Display the `api_key` to the user and quote the `setup_instructions` snippet for their
-   client **verbatim**. Each client entry includes a `restart_note` with the exact quit
-   method — the user must **fully quit** the client (not just close the chat window) and
-   relaunch it. Do not attempt to inject the key into the running session — standard hosts
-   cannot accept a runtime key.
+5. When the user approves, the response becomes `{ status: "ready", key_retrieval_url }`.
+6. Give the user `key_retrieval_url` and ask them to open it in their browser — the page
+   shows their API key and a ready-to-paste config snippet. **Do NOT display the key in
+   the chat.** The user pastes it into their host config file, then fully quits and relaunches
+   the client. Standard hosts cannot accept a runtime key.
 7. Call `check_account_status` after relaunch to confirm the correct account is active.
 
 **Option C — web dashboard:**
@@ -259,12 +259,12 @@ Call `create_account`. The tool sends a **confirmation email** and returns a `ve
 
 If the current Bearer key is for the wrong account:
 
-1. Call `authenticate_account` for the target email → receive `request_id`.
-2. Ask the user to click the magic link.
-3. Poll `poll_authentication` until `status: "ready"` → receive `api_key` and `setup_instructions`.
-4. Quote the `setup_instructions` snippet for the user's client **verbatim**. Each entry includes
-   a `restart_note` with the exact quit method for that platform. For custom hosts that support
-   dynamic injection, replace the `Authorization: Bearer` header in the running session instead.
+1. Call `authenticate_account` for the target email → receive `user_code` and `request_id`.
+2. Show the `user_code` to the user and ask them to check their email and click "Approve API access".
+3. Poll `poll_authentication` until `status: "ready"` → receive `key_retrieval_url`.
+4. Give the user `key_retrieval_url` and ask them to open it in their browser — the page shows
+   the API key and a ready-to-paste config snippet. **Do NOT display the key in the chat.**
+   The user pastes it into their host config file.
 5. The user must **fully quit** the client (not just close the chat window — closing the window
    alone leaves the process running and picks up the old config) and relaunch it.
 6. Call `check_account_status` to confirm the new account is active. If it still returns the old
@@ -332,7 +332,7 @@ Classify a single construction invoice line item against UK VAT rules under HMRC
 | `context.projectType` | string | Type of construction project (e.g. new build, conversion) |
 | `context.newDwelling` | `"yes"` \| `"no"` | Whether the project produces a new dwelling |
 | `context.buildingType` | string | Building classification |
-| `context.claimantRoute` | string | The VAT reclaim route that applies to this project — determines which HMRC rules fire. Pass `null` if the route is not yet determined. Valid values: `self_build_431nb` (new-build self-build; services zero-rated, materials 20% reclaimable via VAT431NB), `self_build_431c` (qualifying conversion; services 5% reclaimable via VAT431C), `self_build_standard` (standard renovation; no zero-rating or refund relief), `self_build_reduced` (renovation of empty dwelling; 5% reduced rate at source, no refund scheme). Additional routes (`developer`, `contractor`) are planned for a future release and are not yet accepted — submitting them returns a `ROUTE_NOT_SUPPORTED` error. |
+| `context.claimantRoute` | string | **Required.** The VAT reclaim route that applies to this project — determines which HMRC rules fire. This field must be present and non-null; omitting it or passing `null` returns `{ ok: false, error: "MISSING_CLAIMANT_ROUTE" }`. Valid values: `self_build_431nb` (new-build self-build; services zero-rated, materials 20% reclaimable via VAT431NB), `self_build_431c` (qualifying conversion; services 5% reclaimable via VAT431C), `self_build_standard` (standard renovation; no zero-rating or refund relief), `self_build_reduced` (renovation of empty dwelling; 5% reduced rate at source, no refund scheme). Additional routes (`developer`, `contractor`) are planned for a future release and are not yet accepted — submitting them returns a `ROUTE_NOT_SUPPORTED` error. |
 | `item.lineText` | string | The invoice line description |
 | `item.netAmount` | string (decimal) | Net amount on the line |
 | `item.vatCharged` | string (decimal) | VAT amount charged |
@@ -385,7 +385,7 @@ Classify a single construction invoice line item against UK VAT rules under HMRC
 | `internal_decoration` | confirm | Internal decorating, cornice, dado rails, plaster mouldings |
 | `plant_hire` | confirm | Plant hire — qualifies as a construction service only when erection labour is included, not hire-only |
 | `carpet_flooring` | block | Carpets, soft flooring, underlay — always excluded under HMRC Notice 708 (no question asked; auto-routed to `not_reclaimable`) |
-| `loft_ladder` | block | Loft ladders and loft hatches — always excluded (no question asked; auto-routed to `not_reclaimable`) |
+| `loft_ladder` | confirm | Loft ladder or loft hatch — disambiguation question: **"ladder"** (loft-access ladder or hatch fitting, excluded under Notice 708 §13.3 → `not_reclaimable`) or **"insulation"** (ESM insulation or draught-sealing works to the hatch opening, qualifying under Notice 708/6 §2.5.1 → routes as ESM supply-and-install) |
 
 `block` types are auto-excluded with no question. `confirm` types return `pending_complex_answer` as the `claimRoute` until a `confirmedAnswer` is provided.
 
@@ -397,6 +397,7 @@ The following categories are permanently blocked based on line-text matching alo
 |---|---|---|---|
 | Domestic appliances / white goods | Fridges, freezers, washing machines, dishwashers, tumble dryers, ovens, hobs, cookers, range cookers, and other domestic appliances | Notice 708 §§13.6, 13.9 | Boilers, heat pumps, and other heating appliances — these are qualifying items under Notice 708 and are not blocked |
 | Outdoor leisure facilities | Outdoor swimming pools, hot tubs, jacuzzis, outdoor spas, tennis courts | Notice 708 §3.3.5 | Indoor pools or spa rooms forming part of the dwelling fabric |
+| Garden water feature / ornamental pond | Ornamental ponds, wildlife ponds, garden ponds, water features, garden fountains, and decorative fountains | Notice 708 §3.3.5 | No carve-out — these decorative garden elements are not qualifying construction works regardless of how they are described |
 | Electrically operated blinds | Motorised, electric, automated, or remote-controlled blinds and shutters | HMRC DIY disallowable list (updated March 2025) | None (manual blinds are separately blocked — see row below) |
 | Window blinds / window covering goods | Roller blinds, vertical blinds, venetian blinds, Roman blinds, blackout blinds, made-to-measure blinds, window blinds (generic) | Notice 708 §13; HMRC DIY disallowable list | Pure blind-fitting / installation labour (no goods supply) — may qualify as a construction service |
 | Purchased plant, tools, and equipment | Cement mixers, wheelbarrows, power tools, hand tools, and other equipment purchased for use during construction | HMRC DIY disallowable list | Plant hired with an operator — handled via the `plant_hire` vatComplexType route |
@@ -1033,7 +1034,7 @@ Classifies a line item and **persists** the VAT routing decision to a project. U
 | `item.vatCharged` | string (decimal) | VAT charged as a decimal string, e.g. `"200.00"`. Use `"0"` if no VAT was charged. |
 | `item.supplyType` | string \| null | How the item is supplied — determines which VAT rules apply. Pass `null` if unknown. Valid values: `"materials"` (goods only, no installation), `"labour"` (labour-only service), `"subcontractor"` (subcontracted works billed as a combined package), `"supply_and_install"` (goods supplied and fitted by the same contractor), `"installation_service"` (installation of a specific product type, e.g. ESM product installation), `"professional_services"` (design, surveying, project management, or similar professional fees). See **supplyType values** under `check_line_item` for full details. |
 | `item.identifierName` | string \| null | VATBuild taxonomy identifier name for matrix-rate lookup. Must be an exact string match (e.g. `"Electrical systems"`, `"Scaffolding erection"`). Pass `null` if unsure — do not guess. |
-| `item.vatComplexTypeHint` | string \| null | Set only when the item is a special complex-VAT category requiring a yes/no confirmation question. Pass `null` for ordinary line items. Valid values: `"esm_install"`, `"supply_and_install"`, `"disability_adaptation"`, `"vague_description"`, `"fitted_furniture"`, `"soft_landscaping"`, `"hard_landscaping"`, `"garage_outbuilding"`, `"av_installation"`, `"utility_split"`, `"engineer_inspection"`, `"specialist_site_visit"`, `"internal_decoration"`, `"plant_hire"`, `"carpet_flooring"` (block), `"loft_ladder"` (block). See **vatComplexTypeHint values** under `check_line_item` for full per-value descriptions. |
+| `item.vatComplexTypeHint` | string \| null | Set only when the item is a special complex-VAT category requiring a confirmation question. Pass `null` for ordinary line items. Valid values: `"esm_install"`, `"supply_and_install"`, `"disability_adaptation"`, `"vague_description"`, `"fitted_furniture"`, `"soft_landscaping"`, `"hard_landscaping"`, `"garage_outbuilding"`, `"av_installation"`, `"utility_split"`, `"engineer_inspection"`, `"specialist_site_visit"`, `"internal_decoration"`, `"plant_hire"`, `"carpet_flooring"` (block), `"loft_ladder"` (confirm — ladder/insulation disambiguation). See **vatComplexTypeHint values** under `check_line_item` for full per-value descriptions. |
 | `item.esmStatus` | string \| null | Whether this item is an ESM product. Pass `null` for non-ESM items (default). Valid values: `null` (not an ESM product), `"qualifying_esm"` (qualifying ESM product supplied and installed by the same contractor — was `"supply_and_install"` in v2), `"ancillary_to_esm"` (ancillary item on the same invoice as a qualifying ESM installation). **Breaking change from v2:** `"none"` and `"supply_and_install"` are no longer valid — sending old values is treated as `null`, causing ESM items to be misclassified. See **esmStatus values** under `check_line_item` for full details. |
 | `item.relation` | string \| null | AI-assigned relation label. Only `"Likely not claimable"` has a routing effect (soft-excludes the item). All other values are informational. Pass `null` if none. |
 | `item.confirmedAnswer` | boolean \| string \| null | Set only after a previous `route_line_item` call returned `pending_complex_answer` for this item. Pass `null` on the first call. Valid values: `true` (answered "yes"), `false` (answered "no"), `"supply_only"` (supply-only, three-way question), `"construction"` (construction service, three-way question). For vague-description string answers see **confirmedAnswer values by vatComplexType** under `answer_vat_complex_question`. |
@@ -1473,7 +1474,7 @@ On success (always returned, regardless of whether the address is already regist
 
 The response is identical whether the address is new or already registered, to prevent account enumeration. If the address is already registered, a sign-in link is sent to the existing account holder instead of a confirmation email.
 
-**Recommended next step:** once the user has clicked their confirmation link (activating the account), call `authenticate_account` with the same email address. This begins the device-code flow: `authenticate_account` returns a `request_id`, and polling `poll_authentication` with that `request_id` delivers the `api_key` to the agent automatically. Report generation and email-to-accountant actions require email verification, which the confirmation-link click satisfies.
+**Recommended next step:** once the user has clicked their confirmation link (activating the account), call `authenticate_account` with the same email address. This begins the device-code flow: `authenticate_account` returns a `user_code` and `request_id`; polling `poll_authentication` with that `request_id` delivers a `key_retrieval_url` once the user approves. The user opens that URL in their browser to retrieve their API key. Report generation and email-to-accountant actions require email verification, which the confirmation-link click satisfies.
 
 On failure — structured error with `status: "error"` and lowercase `code`:
 
@@ -1492,11 +1493,11 @@ Rate-limited: **3 requests per IP per hour**.
 
 ### Device-code flow (recommended for AI agents)
 
-1. Call `authenticate_account` → response includes `request_id` and `poll_hint`.
-2. Ask the user to click the magic link in their email.
+1. Call `authenticate_account` → response includes `user_code`, `request_id`, and `poll_hint`.
+2. Show the `user_code` to the user and ask them to check their email and click "Approve API access". On the approval page they will see the same code — they should only approve if it matches.
 3. Poll `poll_authentication({ request_id })` every 3–5 seconds.
-4. Once the user clicks, poll returns `{ status: "ready", api_key }`.
-5. Pass `api_key` as `Authorization: Bearer` on all subsequent authenticated MCP calls. **Never pass it as a tool argument** — tool arguments appear in LLM conversation transcripts.
+4. Once the user approves, poll returns `{ status: "ready", key_retrieval_url }`.
+5. Give the user `key_retrieval_url` and ask them to open it in their browser — the page shows their API key and a ready-to-paste config snippet. **Do NOT display the key in the chat transcript.**
 
 The `request_id` expires in 15 minutes. If it expires before the user clicks, call `authenticate_account` again to issue a fresh magic link and `request_id`.
 
@@ -1508,28 +1509,22 @@ The `request_id` expires in 15 minutes. If it expires before the user clicks, ca
 
 ### Outputs
 
-On success when the address is registered:
+On success (both registered and unregistered addresses — the response shape is always identical to prevent account enumeration):
 
 ```json
 {
   "status": "magic_link_sent",
-  "message": "A sign-in link has been sent to your inbox. Click it to authenticate. Your AI agent can poll poll_authentication to receive your API key automatically once you click the link.",
-  "request_id": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-  "poll_hint": "Call poll_authentication({ request_id }) every 3–5 seconds. Once you click the magic link, it will return { status: 'ready', api_key } with your Bearer token. The request_id expires in 15 minutes.",
+  "message": "An approval email has been sent to the user's inbox. Show them the user_code below and ask them to check their email. On the approval page they will see the same code — they should only approve if it matches what you displayed.",
+  "user_code": "BCDF-GHJK",
+  "request_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "poll_hint": "Call poll_authentication({ request_id }) every 3–5 seconds. Once the user clicks 'Approve API access', it will return { status: 'ready', key_retrieval_url }. Give the user key_retrieval_url and ask them to open it in their browser — the page shows their API key and the ready-to-paste config snippet. Do NOT display the key in this chat. If they click 'Deny', it returns { status: 'denied' }. The request_id expires in 15 minutes.",
   "request_expires_at": "2026-07-25T14:30:00.000Z"
 }
 ```
 
-When the address is not registered (or due to a transient key-management failure), the response omits `request_id` and retains the uniform acknowledgement shape to prevent account enumeration:
+Both paths (registered and unregistered address) always emit all five fields — `status`, `message`, `user_code`, `request_id`, and `request_expires_at`. For an unregistered address no email is sent and the phantom `request_id` will never resolve (polling returns `"expired"`), but the response is structurally identical to prevent callers from enumerating which addresses are registered.
 
-```json
-{
-  "status": "magic_link_sent",
-  "message": "If an account exists for this email address, a sign-in link has been sent to your inbox. Click it to access your account. Your API key is available under Account → API Keys."
-}
-```
-
-If no email arrives, the address is not associated with a VATBuild account — call `create_account` to register. When `request_id` is absent (transient failure), the user can still sign in by clicking the link and copying their API key from **Account → API Keys** in the web app.
+If no email arrives, the address is not associated with a VATBuild account — call `create_account` to register.
 
 On failure — structured error with `status: "error"` and lowercase `code`:
 
@@ -1558,12 +1553,13 @@ Rate-limited: **60 requests per hour per IP** — a separate, looser bucket from
 | Response | Meaning | What to do |
 |---|---|---|
 | `{ status: "pending" }` | User has not yet clicked the magic link | Wait 3–5 s and poll again |
-| `{ status: "ready", api_key, message, setup_instructions }` | User clicked the link; key is returned **once** | Follow the four steps in `message` exactly: display the key, quote the client snippet verbatim from `setup_instructions` (each entry has a `restart_note` with the exact quit method), confirm the user fully quits and relaunches the client, then call `check_account_status` to verify the new account is active. Do **not** pass `api_key` as a tool argument. |
+| `{ status: "ready", key_retrieval_url, message }` | User clicked "Approve"; a one-time retrieval URL is returned **once** | Give the user `key_retrieval_url` and ask them to open it in their browser — the page shows their API key and the ready-to-paste config snippet. **Do NOT display the key in this chat.** The link expires after one use or 10 minutes. Once the user has pasted the key into their client config and fully restarted the client, call `check_account_status` to confirm the account is active. |
+| `{ status: "denied" }` | User clicked "Deny" on the consent page | Inform the user the request was declined. Call `authenticate_account` again to start a fresh flow if the user changes their mind. |
 | `{ status: "expired" }` | `request_id` is unknown, older than 15 minutes, or already consumed | Call `authenticate_account` again to issue a fresh link and `request_id` |
 
 **Single-use:** Once `"ready"` is returned, the `request_id` is consumed. Subsequent polls for the same `request_id` return `"expired"`.
 
-**Security:** Do not pass `api_key` as a tool argument — MCP tool arguments appear in LLM conversation transcripts and third-party chat logs. Keep the key in the HTTP `Authorization` header only.
+**Security:** The API key is never returned in the tool response — it is only shown on the browser page `key_retrieval_url` points to. This keeps the key out of LLM conversation transcripts and third-party chat logs.
 
 ---
 
@@ -1811,6 +1807,232 @@ answer_vat_complex_question({ projectId, lineItemId, confirmedAnswer: "wardrobe_
 - `reclaimAmount: "0.00"` — pending items contribute nothing to claim totals until resolved
 - **Next step:** Direct the user to review this item in the web app (**vatbuild.com/projects/{projectId}**) where they can inspect the invoice image, check the wardrobe specification, and approve or reject it manually
 - **Do not** guess `wardrobe_qualifying` or `wardrobe_not_qualifying` when the description is genuinely ambiguous — `wardrobe_not_sure` is the correct answer and preserves the ability for the user to correctly resolve it later
+
+---
+
+## `list_plan_items` *(requires auth)*
+
+List confirmed plan items for a VATBuild project. Returns all items with status `"assessed"` or `"added"`, ordered by `sort_order`. Suggested items (`status: "suggested"`) are not included.
+
+No internal library keys (`libraryUid`, `libraryRef`) are exposed — only agent-facing presentation fields are returned.
+
+### Inputs
+
+| Field | Type | Description |
+|---|---|---|
+| `projectId` | UUID | UUID of the project whose confirmed plan items to list. |
+
+### Outputs
+
+On success:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "items": [
+      {
+        "itemId": "uuid",
+        "name": "Structural steelwork",
+        "categoryHeading": "Structure",
+        "vatTreatment": "Zero-rated",
+        "claimRoute": "zero_at_source",
+        "vatComplex": false,
+        "status": "assessed",
+        "notes": null,
+        "sortOrder": 0
+      }
+    ]
+  }
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `itemId` | UUID | Stable identifier for this plan item. Pass to `confirm_plan_item`, `update_plan_item`, or `remove_plan_item`. |
+| `name` | string | Display name of the work item. |
+| `categoryHeading` | string | Category grouping (e.g. `"Structure"`, `"Finishes"`, `"External works"`). |
+| `vatTreatment` | string | Human-readable VAT treatment description (e.g. `"Zero-rated"`, `"20% standard-rate"`, `"Not reclaimable"`). |
+| `claimRoute` | string | VAT claim route (e.g. `zero_at_source`, `hmrc_refund`, `not_reclaimable`). |
+| `vatComplex` | boolean | `true` when this item involves a complex-VAT question that must be resolved before it can be classified. |
+| `status` | string | `"assessed"` (confirmed from a suggestion) or `"added"` (added via the web app). |
+| `notes` | string \| null | Free-text notes set by the user or agent. |
+| `sortOrder` | integer | Sort position (lower = earlier in the list). |
+
+Error codes: `NOT_FOUND`, `ACCESS_DENIED`.
+
+---
+
+## `suggest_plan_items` *(requires auth)*
+
+Generate suggested plan items for a VATBuild project from a plain-English description. The assessment pipeline matches the description to library work-package items, computes a VAT assessment for each match, and persists the results as `project_plan_items` rows with `status: "suggested"`.
+
+No internal library keys are exposed in any response field.
+
+### Inputs
+
+| Field | Type | Description |
+|---|---|---|
+| `projectId` | UUID | UUID of the project to generate plan item suggestions for. |
+| `description` | string (10–2000 chars) | Plain-English description of the project or body of work. Example: `"4-bed timber frame new build with underfloor heating, oak flooring, and a detached garage"`. Do not include internal library keys — plain English only. |
+
+### Outputs
+
+On success:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "items": [
+      {
+        "itemId": "uuid",
+        "name": "Structural steelwork",
+        "categoryHeading": "Structure",
+        "assessedVatTreatment": "Zero-rated under HMRC Notice 708 s3.2",
+        "claimRoute": "zero_at_source",
+        "likelihood": "high",
+        "considerations": ["Applies only to qualifying construction services"],
+        "caveats": [],
+        "assessmentNotes": null,
+        "status": "suggested"
+      }
+    ]
+  }
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `itemId` | UUID | Stable identifier. Pass to `confirm_plan_item` or `remove_plan_item`. |
+| `name` | string | Display name of the suggested work item. |
+| `categoryHeading` | string | Category grouping. |
+| `assessedVatTreatment` | string | VAT treatment description including HMRC reference. |
+| `claimRoute` | string | Assessed VAT claim route. |
+| `likelihood` | `"high"` \| `"medium"` \| `"low"` | Confidence that this item applies to the described project. |
+| `considerations` | string[] | Conditions or nuances the agent or user should be aware of. |
+| `caveats` | string[] | Situations where the assessment may not apply. |
+| `assessmentNotes` | string \| null | Additional context from the assessment pipeline. |
+| `status` | `"suggested"` | Always `"suggested"` — not yet confirmed. |
+
+Error codes: `NOT_FOUND`, `ACCESS_DENIED`, `PIPELINE_NOT_AVAILABLE`.
+
+### Suggest → confirm loop
+
+```
+// Step 1 — describe the project scope
+suggest_plan_items({ projectId, description: "4-bed new build with underfloor heating and oak flooring" })
+// → returns list of suggested items, each with status "suggested"
+
+// Step 2 — for each suggestion the user accepts:
+confirm_plan_item({ projectId, itemId: "<suggested-item-id>" })
+// → item transitions to status "assessed", appears in list_plan_items
+
+// Step 3 — for each suggestion the user rejects:
+remove_plan_item({ projectId, itemId: "<suggested-item-id>" })
+// → item is permanently deleted
+
+// Step 4 — review confirmed plan
+list_plan_items({ projectId })
+// → returns only assessed/added items
+```
+
+---
+
+## `confirm_plan_item` *(requires auth)*
+
+Confirm a suggested plan item, transitioning it from `"suggested"` to `"assessed"`. Confirmed items appear in `list_plan_items` results and are considered part of the project's planned scope.
+
+Only items with `status: "suggested"` can be confirmed. To reject a suggestion instead, call `remove_plan_item`.
+
+### Inputs
+
+| Field | Type | Description |
+|---|---|---|
+| `projectId` | UUID | UUID of the project that owns this plan item. |
+| `itemId` | UUID | UUID of the suggested plan item to confirm. Must have status `"suggested"`. |
+
+### Outputs
+
+On success:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "itemId": "uuid",
+    "status": "assessed"
+  }
+}
+```
+
+Error codes: `NOT_FOUND`, `ACCESS_DENIED`, `INVALID_STATUS` (item is not in `"suggested"` state).
+
+---
+
+## `update_plan_item` *(requires auth)*
+
+Update user-editable fields on a plan item. Assessment fields (`vatTreatment`, `claimRoute`, etc.) cannot be changed via this tool — they are set by the assessment pipeline.
+
+All fields are optional — omit a field to leave it unchanged. Pass `notes: null` to clear notes.
+
+### Inputs
+
+| Field | Type | Description |
+|---|---|---|
+| `projectId` | UUID | UUID of the project that owns this plan item. |
+| `itemId` | UUID | UUID of the plan item to update. |
+| `name` | string (1–500 chars, optional) | New display name. Omit to leave unchanged. |
+| `notes` | string \| null (optional) | Free-text notes. Pass `null` to clear. Omit to leave unchanged. |
+| `sortOrder` | integer ≥ 0 (optional) | Sort position (0-based, lower appears first). Omit to leave unchanged. |
+
+### Outputs
+
+On success:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "itemId": "uuid",
+    "name": "Updated name",
+    "notes": "Added by agent based on survey notes",
+    "sortOrder": 2
+  }
+}
+```
+
+Error codes: `NOT_FOUND`, `ACCESS_DENIED`.
+
+---
+
+## `remove_plan_item` *(requires auth)*
+
+Hard-delete a plan item from a project. Works for both suggested items (`status: "suggested"`) and confirmed items (`status: "assessed"` or `"added"`). This operation is permanent — deleted items cannot be recovered.
+
+Use this to reject a suggestion or remove an unwanted item from the confirmed plan.
+
+### Inputs
+
+| Field | Type | Description |
+|---|---|---|
+| `projectId` | UUID | UUID of the project that owns this plan item. |
+| `itemId` | UUID | UUID of the plan item to delete. Works for both suggested and confirmed items. |
+
+### Outputs
+
+On success:
+
+```json
+{
+  "ok": true,
+  "data": {
+    "removed": true
+  }
+}
+```
+
+Error codes: `NOT_FOUND`, `ACCESS_DENIED`.
 
 ---
 
