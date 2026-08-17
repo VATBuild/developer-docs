@@ -1875,6 +1875,7 @@ No internal library keys are exposed in any response field.
 |---|---|---|
 | `projectId` | UUID | UUID of the project to generate plan item suggestions for. |
 | `description` | string (10–2000 chars) | Plain-English description of the project or body of work. Example: `"4-bed timber frame new build with underfloor heating, oak flooring, and a detached garage"`. Do not include internal library keys — plain English only. |
+| `documentIds` | UUID[] (optional, max 10) | UUIDs of project set-up documents (planning notices, scope of works, drawings, etc.) to include as additional context. Either `description` or `documentIds` (or both) must be provided. |
 
 ### Outputs
 
