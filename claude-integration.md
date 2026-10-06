@@ -293,13 +293,13 @@ Step 8 — reclassify_companion_items (when crossItemContextRequired = true)
 When `list_line_items` returns an item with `claimRoute: "pending_complex_answer"`,
 read `vatComplexType` to know which question to ask the user. Common cases:
 
-| `vatComplexType` | Question to ask |
-|---|---|
-| `vague_description` | "What does this line actually represent — labour, materials, a professional fee, or something else?" |
-| `esm_install` | "Is this the supply and installation of an energy-saving material (insulation, solar PV, heat pump) by the same contractor?" |
-| `disability_adaptation` | "Is this work being carried out for a disabled or chronically sick person under the HMRC disability adaptation relief?" |
-| `fitted_furniture` | "Is this either (a) a fitted kitchen that was both supplied and installed by the same contractor, or (b) a basic fitted wardrobe consisting only of a wall-to-wall unit with a hanging rail or shelf for clothes and shelves — with no drawers, shoe racks, or decorative panelling?" |
-| `soft_landscaping` | "Is this landscaping required by a planning condition?" |
+| `vatComplexType`        | Question to ask                                                                                                                                                                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vague_description`     | "What does this line actually represent — labour, materials, a professional fee, or something else?"                                                                                                                                                                                  |
+| `esm_install`           | "Is this the supply and installation of an energy-saving material (insulation, solar PV, heat pump) by the same contractor?"                                                                                                                                                          |
+| `disability_adaptation` | "Is this work being carried out for a disabled or chronically sick person under the HMRC disability adaptation relief?"                                                                                                                                                               |
+| `fitted_furniture`      | "Is this either (a) a fitted kitchen that was both supplied and installed by the same contractor, or (b) a basic fitted wardrobe consisting only of a wall-to-wall unit with a hanging rail or shelf for clothes and shelves — with no drawers, shoe racks, or decorative panelling?" |
+| `soft_landscaping`      | "Is this landscaping required by a planning condition?"                                                                                                                                                                                                                               |
 
 Do not guess the answer. Ask the user, then call `answer_vat_complex_question`.
 
@@ -310,18 +310,18 @@ For the full `confirmedAnswer` value table per `vatComplexType`, see
 
 ## Available tools
 
-| Tool | Auth required | What it does |
-|---|---|---|
-| `check_line_item` | None | Classify any invoice line against HMRC Notice 708 |
-| `create_account` | None | Create a new VATBuild account |
-| `authenticate_account` | None | Sign in and retrieve a fresh API key |
-| `check_account_status` | Bearer key | Check account verification and plan |
-| `set_up_project` | `projects:write` | Create a new project |
-| `assess_project_eligibility` | `projects:read` | Run an HMRC eligibility check |
-| `list_projects` | `projects:read` | List all projects in your account |
-| `list_line_items` | `projects:read` | Retrieve invoice line items for a project |
-| `route_line_item` | `line_items:write` | Classify and persist a VAT routing decision |
-| `answer_vat_complex_question` | `line_items:write` | Resolve a pending complex-VAT confirmation |
+| Tool                          | Auth required      | What it does                                      |
+| ----------------------------- | ------------------ | ------------------------------------------------- |
+| `check_line_item`             | None               | Classify any invoice line against HMRC Notice 708 |
+| `create_account`              | None               | Create a new VATBuild account                     |
+| `authenticate_account`        | None               | Sign in and retrieve a fresh API key              |
+| `check_account_status`        | Bearer key         | Check account verification and plan               |
+| `set_up_project`              | `projects:write`   | Create a new project                              |
+| `assess_project_eligibility`  | `projects:read`    | Run an HMRC eligibility check                     |
+| `list_projects`               | `projects:read`    | List all projects in your account                 |
+| `list_line_items`             | `projects:read`    | Retrieve invoice line items for a project         |
+| `route_line_item`             | `line_items:write` | Classify and persist a VAT routing decision       |
+| `answer_vat_complex_question` | `line_items:write` | Resolve a pending complex-VAT confirmation        |
 
 ---
 
@@ -329,23 +329,23 @@ For the full `confirmedAnswer` value table per `vatComplexType`, see
 
 When creating an API key, grant only the scopes the agent needs.
 
-| Scope | Tools covered |
-|---|---|
-| *(none)* | `check_line_item`, `create_account`, `authenticate_account` |
-| `projects:read` (or any scope) | `check_account_status` |
-| `projects:read` | `list_projects`, `list_line_items`, `assess_project_eligibility` |
-| `projects:write` | `set_up_project` |
-| `line_items:write` | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data` |
-| `jobs:read` | Job status polling |
-| `invoices:write` | `submit_invoice_data` (upload-only; no line-item override access) |
+| Scope                          | Tools covered                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| _(none)_                       | `check_line_item`, `create_account`, `authenticate_account`                                           |
+| `projects:read` (or any scope) | `check_account_status`                                                                                |
+| `projects:read`                | `list_projects`, `list_line_items`, `assess_project_eligibility`                                      |
+| `projects:write`               | `set_up_project`                                                                                      |
+| `line_items:write`             | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data` |
+| `jobs:read`                    | Job status polling                                                                                    |
+| `invoices:write`               | `submit_invoice_data` (upload-only; no line-item override access)                                     |
 
 **Recommended scope sets:**
 
-| Use case | Scopes |
-|---|---|
-| Read-only classification | *(none required)* |
-| Read-only project access | `projects:read` |
-| Full end-to-end workflow | All five scopes |
+| Use case                 | Scopes            |
+| ------------------------ | ----------------- |
+| Read-only classification | _(none required)_ |
+| Read-only project access | `projects:read`   |
+| Full end-to-end workflow | All five scopes   |
 
 ---
 
@@ -354,11 +354,11 @@ When creating an API key, grant only the scopes the agent needs.
 See [gemini-integration.md — Rate limits](gemini-integration.md#rate-limits) for
 the full rate-limit table. In summary:
 
-| Request type | Limit |
-|---|---|
-| All requests per authenticated user (userId or API key) or unauthenticated IP | 60 per minute |
-| Write tools | 10 per minute |
-| `create_account` / `authenticate_account` | 3 per hour per IP |
+| Request type                                                                  | Limit             |
+| ----------------------------------------------------------------------------- | ----------------- |
+| All requests per authenticated user (userId or API key) or unauthenticated IP | 60 per minute     |
+| Write tools                                                                   | 10 per minute     |
+| `create_account` / `authenticate_account`                                     | 3 per hour per IP |
 
 HTTP 429 responses include a `Retry-After` header. Implement exponential back-off
 when polling `list_invoices` after `submit_invoice_data`.
@@ -384,7 +384,7 @@ Both endpoints return RFC 8414 / RFC 9728 metadata and are always live.
 1. **Dynamic registration** — `POST /oauth/register` with your client metadata
    (`redirect_uris`, `client_name`). Receive `client_id`.
 2. **Authorization** — Redirect the user to `/oauth/authorize?client_id=...&scope=...
-   &code_challenge=...&code_challenge_method=S256`.
+&code_challenge=...&code_challenge_method=S256`.
 3. **Token exchange** — `POST /oauth/token` with the auth code and `code_verifier`.
    Receive `access_token` and `refresh_token`.
 4. **MCP calls** — Use `Authorization: Bearer <access_token>` on all `/mcp` requests.
@@ -404,15 +404,14 @@ the bearer API key approach (Option B in [Getting an API key](#getting-an-api-ke
 
 ## Troubleshooting
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| VATBuild tools do not appear in Claude | Config file not saved or Claude not fully restarted | Quit and relaunch Claude; validate JSON with a linter |
-| Tool calls return `registration_required` | Bearer key missing or wrong header name | Confirm the header is `Authorization: Bearer vb_live_...` (not `X-Api-Key`) |
-| HTTP 403 on a specific tool | API key lacks the required scope | Regenerate the key with the missing scope ticked |
-| HTTP 429 | Rate limit exceeded | Wait for `Retry-After` seconds |
-| `submit_invoice_data` returns `ASSESSMENT_NOT_CONFIRMED` | Profile wizard not completed | User must visit `projectUrl` in the VATBuild web app and confirm their profile |
-| Claude Desktop doesn't list VATBuild tools | Config file syntax error or wrong path | Validate JSON with a linter; confirm the file is at the path for your OS |
-| Cursor shows VATBuild as "disconnected" | Stale config or network issue | Open Cursor Settings → MCP and click **Refresh**; check for JSON syntax errors in `.cursor/mcp.json` |
-| Zed tools unavailable | Zed version doesn't support Streamable HTTP yet | Update Zed to the latest release and check release notes for MCP HTTP support |
+| Symptom                                                   | Cause                                                                       | Fix                                                                                                        |
+| --------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| VATBuild tools do not appear in Claude                    | Config file not saved or Claude not fully restarted                         | Quit and relaunch Claude; validate JSON with a linter                                                      |
+| Tool calls return `registration_required`                 | Bearer key missing or wrong header name                                     | Confirm the header is `Authorization: Bearer vb_live_...` (not `X-Api-Key`)                                |
+| HTTP 403 on a specific tool                               | API key lacks the required scope                                            | Regenerate the key with the missing scope ticked                                                           |
+| HTTP 429                                                  | Rate limit exceeded                                                         | Wait for `Retry-After` seconds                                                                             |
+| `submit_invoice_data` returns `ASSESSMENT_NOT_CONFIRMED`  | Profile wizard not completed                                                | User must visit `projectUrl` in the VATBuild web app and confirm their profile                             |
+| Claude Desktop doesn't list VATBuild tools                | Config file syntax error or wrong path                                      | Validate JSON with a linter; confirm the file is at the path for your OS                                   |
+| Cursor shows VATBuild as "disconnected"                   | Stale config or network issue                                               | Open Cursor Settings → MCP and click **Refresh**; check for JSON syntax errors in `.cursor/mcp.json`       |
+| Zed tools unavailable                                     | Zed version doesn't support Streamable HTTP yet                             | Update Zed to the latest release and check release notes for MCP HTTP support                              |
 | `check_line_item` always returns `pending_complex_answer` | `vatComplexTypeHint` matches a `confirm` type and `confirmedAnswer` is null | Pass `confirmedAnswer` with the user's answer, or omit `vatComplexTypeHint` and let the engine auto-detect |
-

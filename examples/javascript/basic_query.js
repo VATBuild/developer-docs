@@ -59,9 +59,7 @@ async function checkLineItem(context, item) {
 
   if (response.status === 429) {
     const retryAfter = response.headers.get("Retry-After") ?? "5";
-    throw new Error(
-      `Rate limited. Retry after ${retryAfter} seconds. (HTTP 429)`
-    );
+    throw new Error(`Rate limited. Retry after ${retryAfter} seconds. (HTTP 429)`);
   }
 
   if (!response.ok) {
@@ -87,8 +85,7 @@ function actionForClaimRoute(claimRoute) {
     reduced_at_source: "No action needed — 5% correctly applied at source.",
     input_tax: "Include on your periodic VAT return.",
     supplier_correction: "Request a corrected invoice from your supplier.",
-    undercharged_vat:
-      "Notify your supplier — do not claim until a corrected invoice is issued.",
+    undercharged_vat: "Notify your supplier — do not claim until a corrected invoice is issued.",
     not_reclaimable: "This VAT cannot be reclaimed.",
     input_tax_blocked: "Input tax is blocked — cannot be reclaimed.",
     split_required: "Apportion this line item before claiming.",

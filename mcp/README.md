@@ -43,21 +43,21 @@ Sign up at [vatbuild.com](https://vatbuild.com), go to **Settings → API Keys**
 
 ## All tools
 
-| Tool | Auth | Description |
-|---|---|---|
-| `check_line_item` | Public | Classify a single invoice line against HMRC Notice 708 — stateless, no persistence |
-| `create_account` | Public | Start account registration — sends a confirmation email; no key is returned until the user confirms and completes the device-code flow |
-| `authenticate_account` | Public | Start the device-code consent flow for an existing account — returns a user_code and request_id; key is delivered via poll_authentication after user approval |
-| `check_account_status` | Bearer key | Return account status — verification, plan, and pending actions |
-| `set_up_project` | Bearer key | Create a new VAT project with a scheme and building details |
-| `list_projects` | Bearer key | List all projects in the authenticated user's organisation |
-| `assess_project_eligibility` | Bearer key | Run an HMRC Notice 708 eligibility check before uploading invoices |
-| `list_invoices` | Bearer key | List invoice documents and their extraction status for a project |
-| `list_line_items` | Bearer key | Retrieve paginated invoice line items for a project |
-| `route_line_item` | Bearer key | Classify and persist a VAT routing decision to a project |
-| `answer_vat_complex_question` | Bearer key | Submit an answer to a pending complex-VAT question (ESM, supply-and-install, etc.) |
-| `reclassify_companion_items` | Bearer key | Re-route sibling items on an invoice after a complex-VAT answer |
-| `submit_invoice_data` | Bearer key | Upload invoice image or document data for AI extraction and classification |
+| Tool                          | Auth       | Description                                                                                                                                                   |
+| ----------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check_line_item`             | Public     | Classify a single invoice line against HMRC Notice 708 — stateless, no persistence                                                                            |
+| `create_account`              | Public     | Start account registration — sends a confirmation email; no key is returned until the user confirms and completes the device-code flow                        |
+| `authenticate_account`        | Public     | Start the device-code consent flow for an existing account — returns a user_code and request_id; key is delivered via poll_authentication after user approval |
+| `check_account_status`        | Bearer key | Return account status — verification, plan, and pending actions                                                                                               |
+| `set_up_project`              | Bearer key | Create a new VAT project with a scheme and building details                                                                                                   |
+| `list_projects`               | Bearer key | List all projects in the authenticated user's organisation                                                                                                    |
+| `assess_project_eligibility`  | Bearer key | Run an HMRC Notice 708 eligibility check before uploading invoices                                                                                            |
+| `list_invoices`               | Bearer key | List invoice documents and their extraction status for a project                                                                                              |
+| `list_line_items`             | Bearer key | Retrieve paginated invoice line items for a project                                                                                                           |
+| `route_line_item`             | Bearer key | Classify and persist a VAT routing decision to a project                                                                                                      |
+| `answer_vat_complex_question` | Bearer key | Submit an answer to a pending complex-VAT question (ESM, supply-and-install, etc.)                                                                            |
+| `reclassify_companion_items`  | Bearer key | Re-route sibling items on an invoice after a complex-VAT answer                                                                                               |
+| `submit_invoice_data`         | Bearer key | Upload invoice image or document data for AI extraction and classification                                                                                    |
 
 For full input/output schemas for every tool, see [mcp-tool-reference.md](../mcp-tool-reference.md).
 
@@ -89,11 +89,11 @@ A VATBuild API key grants access to tools within its granted scopes:
 
 Open (or create) your Claude Desktop MCP configuration file:
 
-| OS | Path |
-|---|---|
-| macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
-| Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
-| Linux | `~/.config/Claude/claude_desktop_config.json` |
+| OS      | Path                                                              |
+| ------- | ----------------------------------------------------------------- |
+| macOS   | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Windows | `%APPDATA%\Claude\claude_desktop_config.json`                     |
+| Linux   | `~/.config/Claude/claude_desktop_config.json`                     |
 
 Add the VATBuild server to the `mcpServers` object:
 
@@ -194,16 +194,16 @@ curl -X POST https://vatbuild.com/mcp \
 
 ## Rate limits
 
-| Endpoint | Limit |
-|---|---|
-| `POST /mcp` — all tools, unauthenticated (by IP) | 200 requests/min |
-| `POST /mcp` — all tools, authenticated (per user — userId or API key) | 60 requests/min |
-| `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items` | 10 requests/min per API key |
-| `create_account`, `authenticate_account` | 3 requests/hour per IP |
+| Endpoint                                                                       | Limit                                                                                                                                  |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /mcp` — all tools, unauthenticated (by IP)                               | 200 requests/min                                                                                                                       |
+| `POST /mcp` — all tools, authenticated (per user — userId or API key)          | 60 requests/min                                                                                                                        |
+| `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items` | 10 requests/min per API key                                                                                                            |
+| `create_account`, `authenticate_account`                                       | 3 requests/hour per IP                                                                                                                 |
 | `check_line_item` — unauthenticated callers and `free`/`self_build` plan users | **5 calls per 24 hours** (per IP for anonymous; per API key for authenticated) — `full_monthly`, `full_annual`, and `pro` plans exempt |
-| `POST /oauth/token` | 60 requests/min per `client_id` (IP fallback for requests with no identity) |
-| `GET /oauth/authorize` | 30 requests/min per authenticated user (IP fallback for unauthenticated visits) |
-| `POST /oauth/register` (DCR) | 20 requests per 15 min per IP |
+| `POST /oauth/token`                                                            | 60 requests/min per `client_id` (IP fallback for requests with no identity)                                                            |
+| `GET /oauth/authorize`                                                         | 30 requests/min per authenticated user (IP fallback for unauthenticated visits)                                                        |
+| `POST /oauth/register` (DCR)                                                   | 20 requests per 15 min per IP                                                                                                          |
 
 All 429 responses include a `Retry-After` header. When the daily cap is reached, the response body contains `{ ok: false, error: "daily_limit_reached", retryAfterSecs }`. See [mcp-tool-reference.md](../mcp-tool-reference.md#check_line_item-public-no-auth-required) for full detail.
 
@@ -211,14 +211,14 @@ All 429 responses include a `Retry-After` header. When the daily cap is reached,
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| Tools don't appear in Claude | Config file not found or JSON is invalid | Validate the JSON at jsonlint.com and check the file path |
-| `401 Unauthorized` | API key missing or invalid | Check the `Authorization: Bearer ...` header value |
-| `403 Forbidden` | Browser-origin request blocked | Use a non-browser client; MCP is server-to-server only |
-| `429 Too Many Requests` | Rate limit exceeded | Wait for `Retry-After` seconds before retrying |
-| `503 Service Unavailable` | Server still initialising on cold start | Retry in 5 seconds |
-| `401 Unauthorized` on a gated tool call | Bearer token missing or revoked | OAuth clients re-trigger discovery automatically; for API-key users, check Settings → API Keys on vatbuild.com |
+| Symptom                                 | Likely cause                             | Fix                                                                                                            |
+| --------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Tools don't appear in Claude            | Config file not found or JSON is invalid | Validate the JSON at jsonlint.com and check the file path                                                      |
+| `401 Unauthorized`                      | API key missing or invalid               | Check the `Authorization: Bearer ...` header value                                                             |
+| `403 Forbidden`                         | Browser-origin request blocked           | Use a non-browser client; MCP is server-to-server only                                                         |
+| `429 Too Many Requests`                 | Rate limit exceeded                      | Wait for `Retry-After` seconds before retrying                                                                 |
+| `503 Service Unavailable`               | Server still initialising on cold start  | Retry in 5 seconds                                                                                             |
+| `401 Unauthorized` on a gated tool call | Bearer token missing or revoked          | OAuth clients re-trigger discovery automatically; for API-key users, check Settings → API Keys on vatbuild.com |
 
 ---
 

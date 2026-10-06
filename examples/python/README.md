@@ -106,25 +106,25 @@ LINE_ITEMS = [
 
 ## Supply types
 
-| `supplyType` | When to use |
-|---|---|
-| `labour` | Labour-only service |
-| `materials` | Materials purchased directly |
-| `subcontractor` | Subcontractor services |
-| `supply_and_install` | Combined supply and installation |
-| `installation_service` | Installation service only |
+| `supplyType`            | When to use                        |
+| ----------------------- | ---------------------------------- |
+| `labour`                | Labour-only service                |
+| `materials`             | Materials purchased directly       |
+| `subcontractor`         | Subcontractor services             |
+| `supply_and_install`    | Combined supply and installation   |
+| `installation_service`  | Installation service only          |
 | `professional_services` | Architect, surveyor, engineer fees |
 
 ## Claimant routes
 
-| `claimantRoute` | Project type |
-|---|---|
-| `self_build_431nb` | New build dwelling — VAT431NB scheme |
-| `self_build_431c` | Qualifying conversion — VAT431C scheme |
-| `self_build_standard` | Standard renovation — no relief scheme |
-| `self_build_reduced` | Empty dwelling — 5% reduced rate at source |
-| `developer` | Developer — input tax recovery |
-| `contractor` | Contractor — input tax recovery |
+| `claimantRoute`       | Project type                               |
+| --------------------- | ------------------------------------------ |
+| `self_build_431nb`    | New build dwelling — VAT431NB scheme       |
+| `self_build_431c`     | Qualifying conversion — VAT431C scheme     |
+| `self_build_standard` | Standard renovation — no relief scheme     |
+| `self_build_reduced`  | Empty dwelling — 5% reduced rate at source |
+| `developer`           | Developer — input tax recovery             |
+| `contractor`          | Contractor — input tax recovery            |
 
 See [../../routing-guide.md](../../routing-guide.md) for full details.
 

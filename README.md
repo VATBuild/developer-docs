@@ -17,11 +17,11 @@ VATBuild exposes a REST API and an MCP (Model Context Protocol) server so that A
 
 ## Quick-start
 
-| Path | Description |
-|---|---|
-| [REST — `POST /api/v1/check-line-item`](#rest-quick-start) | Classify a line item with no auth |
-| [MCP — Claude Desktop config](mcp/README.md) | Add VATBuild to your Claude MCP client |
-| [curl examples](examples/curl/examples.sh) | Shell one-liners for every major endpoint |
+| Path                                                       | Description                               |
+| ---------------------------------------------------------- | ----------------------------------------- |
+| [REST — `POST /api/v1/check-line-item`](#rest-quick-start) | Classify a line item with no auth         |
+| [MCP — Claude Desktop config](mcp/README.md)               | Add VATBuild to your Claude MCP client    |
+| [curl examples](examples/curl/examples.sh)                 | Shell one-liners for every major endpoint |
 
 ### REST quick-start
 
@@ -66,34 +66,34 @@ See [mcp/README.md](mcp/README.md) for Claude Desktop configuration.
 
 ## Integration paths
 
-| Integration | Auth | Best for |
-|---|---|---|
-| `POST /api/v1/check-line-item` | None | Stateless classification, batch pipelines |
-| `POST /mcp` | Bearer API key | AI agents (Claude, ChatGPT, Copilot) |
-| `POST /api/v1/projects` + `/invoices` | Bearer API key | Full project automation |
+| Integration                           | Auth           | Best for                                  |
+| ------------------------------------- | -------------- | ----------------------------------------- |
+| `POST /api/v1/check-line-item`        | None           | Stateless classification, batch pipelines |
+| `POST /mcp`                           | Bearer API key | AI agents (Claude, ChatGPT, Copilot)      |
+| `POST /api/v1/projects` + `/invoices` | Bearer API key | Full project automation                   |
 
 ## Files in this repository
 
-| File | Description |
-|---|---|
-| [README.md](README.md) | This file — overview and quick-start |
-| [routing-guide.md](routing-guide.md) | VAT claimant routes, outcomes, and claim actions |
-| [openapi.yaml](openapi.yaml) | Full OpenAPI 3.1 spec for the REST API |
-| [mcp-tool-reference.md](mcp-tool-reference.md) | Full MCP tool reference — input/output schemas, error codes, `claimRoute` values |
-| Settings → API Keys → System Prompts | Personalised system prompts for Claude, ChatGPT, Gemini, and Copilot (auth-gated, watermarked per account) |
-| [examples/curl/examples.sh](examples/curl/examples.sh) | curl one-liners for every endpoint |
-| [examples/python/README.md](examples/python/README.md) | Python examples guide |
-| [examples/python/basic_query.py](examples/python/basic_query.py) | Single line-item classification |
-| [examples/python/invoice_check.py](examples/python/invoice_check.py) | Batch classification with summary table |
-| [examples/javascript/README.md](examples/javascript/README.md) | JavaScript examples guide |
-| [examples/javascript/basic_query.js](examples/javascript/basic_query.js) | Single line-item classification (Node.js) |
-| [claude-integration.md](claude-integration.md) | Full Claude Desktop / Cursor / Zed integration guide — config, agent workflow, OAuth/PKCE |
-| [chatgpt-integration.md](chatgpt-integration.md) | Full ChatGPT desktop / in-browser / Custom GPT Actions integration guide |
-| [gemini-integration.md](gemini-integration.md) | Full Gemini CLI / AI Studio / Vertex AI Agent Builder integration guide |
-| [copilot-integration.md](copilot-integration.md) | Full GitHub Copilot Chat / Copilot Studio / M365 extensibility integration guide |
-| [mcp/claude-config.json](mcp/claude-config.json) | Claude Desktop MCP configuration |
-| [mcp/README.md](mcp/README.md) | MCP setup guide |
-| [CHANGELOG.md](CHANGELOG.md) | API changelog (Keep a Changelog format) |
+| File                                                                     | Description                                                                                                |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| [README.md](README.md)                                                   | This file — overview and quick-start                                                                       |
+| [routing-guide.md](routing-guide.md)                                     | VAT claimant routes, outcomes, and claim actions                                                           |
+| [openapi.yaml](openapi.yaml)                                             | Full OpenAPI 3.1 spec for the REST API                                                                     |
+| [mcp-tool-reference.md](mcp-tool-reference.md)                           | Full MCP tool reference — input/output schemas, error codes, `claimRoute` values                           |
+| Settings → API Keys → System Prompts                                     | Personalised system prompts for Claude, ChatGPT, Gemini, and Copilot (auth-gated, watermarked per account) |
+| [examples/curl/examples.sh](examples/curl/examples.sh)                   | curl one-liners for every endpoint                                                                         |
+| [examples/python/README.md](examples/python/README.md)                   | Python examples guide                                                                                      |
+| [examples/python/basic_query.py](examples/python/basic_query.py)         | Single line-item classification                                                                            |
+| [examples/python/invoice_check.py](examples/python/invoice_check.py)     | Batch classification with summary table                                                                    |
+| [examples/javascript/README.md](examples/javascript/README.md)           | JavaScript examples guide                                                                                  |
+| [examples/javascript/basic_query.js](examples/javascript/basic_query.js) | Single line-item classification (Node.js)                                                                  |
+| [claude-integration.md](claude-integration.md)                           | Full Claude Desktop / Cursor / Zed integration guide — config, agent workflow, OAuth/PKCE                  |
+| [chatgpt-integration.md](chatgpt-integration.md)                         | Full ChatGPT desktop / in-browser / Custom GPT Actions integration guide                                   |
+| [gemini-integration.md](gemini-integration.md)                           | Full Gemini CLI / AI Studio / Vertex AI Agent Builder integration guide                                    |
+| [copilot-integration.md](copilot-integration.md)                         | Full GitHub Copilot Chat / Copilot Studio / M365 extensibility integration guide                           |
+| [mcp/claude-config.json](mcp/claude-config.json)                         | Claude Desktop MCP configuration                                                                           |
+| [mcp/README.md](mcp/README.md)                                           | MCP setup guide                                                                                            |
+| [CHANGELOG.md](CHANGELOG.md)                                             | API changelog (Keep a Changelog format)                                                                    |
 
 ## Authentication
 
@@ -109,12 +109,12 @@ API keys are created and managed in the VATBuild dashboard under **Settings → 
 
 ## Rate limits
 
-| Endpoint | Limit |
-|---|---|
-| `POST /api/v1/check-line-item` | 60 req/min per IP |
-| `GET /api/v1/reference/*` | 20 req/min per IP |
-| `POST /api/v1/projects`, `POST /api/v1/invoices` | 10 req/min per key |
-| `POST /mcp` (all MCP tools) | 60 req/min per key |
+| Endpoint                                               | Limit              |
+| ------------------------------------------------------ | ------------------ |
+| `POST /api/v1/check-line-item`                         | 60 req/min per IP  |
+| `GET /api/v1/reference/*`                              | 20 req/min per IP  |
+| `POST /api/v1/projects`, `POST /api/v1/invoices`       | 10 req/min per key |
+| `POST /mcp` (all MCP tools)                            | 60 req/min per key |
 | `route_line_item`, `answer_vat_complex_question` (MCP) | 10 req/min per key |
 
 All 429 responses include a `Retry-After` header.

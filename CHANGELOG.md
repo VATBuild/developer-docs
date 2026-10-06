@@ -7,11 +7,38 @@ The API is versioned at `/api/v1/`. Breaking changes require a version bump to `
 
 ---
 
+## [1.1.1] — 2026-09-03
+
+### Changed
+
+#### REST API / MCP — `"self_build"` now rejected by `check_line_item` with `ROUTE_NOT_SUPPORTED`
+
+The generic `"self_build"` route value is no longer accepted as input to
+`POST /api/v1/check-line-item` (or the MCP `check_line_item` tool).
+Submitting it now returns HTTP 400 with `error.code: "ROUTE_NOT_SUPPORTED"`,
+the same response as `"developer"` and `"contractor"`.
+
+**Why:** `"self_build"` is a combined placeholder that was previously a valid
+project-level route before the wizard selects a specific scheme.
+Allowing it as a `check_line_item` input re-enabled every text-sniffing
+fallback in the classifier (the behaviour this workstream is removing).
+
+**Action required:** Always pass one of the four specific route values:
+
+| Value                 | VAT scheme                                                 |
+| --------------------- | ---------------------------------------------------------- |
+| `self_build_431nb`    | New-build self-build — services 0%, materials via VAT431NB |
+| `self_build_431c`     | Conversion self-build — services 5% via VAT431C            |
+| `self_build_standard` | Standard renovation — no relief scheme                     |
+| `self_build_reduced`  | Empty-dwelling renovation — 5% reduced rate at source      |
+
+---
+
 ## [1.1.0] — 2026-08-07
 
 ### Changed
 
-#### REST API — `POST /api/v1/check-line-item` now requires `context.claimantRoute` *(breaking)*
+#### REST API — `POST /api/v1/check-line-item` now requires `context.claimantRoute` _(breaking)_
 
 `context.claimantRoute` is now a **required** field on `POST /api/v1/check-line-item`. Requests that omit it or pass `null` return HTTP 400 with `error.code: "MISSING_CLAIMANT_ROUTE"`.
 
@@ -23,20 +50,20 @@ Previously the field was accepted but optional; callers that omitted it received
 
 Two new `error.code` values are now returned by `POST /api/v1/check-line-item` alongside the existing `INVALID_INPUT`:
 
-| `error.code` | HTTP status | Meaning |
-|---|---|---|
-| `MISSING_CLAIMANT_ROUTE` | 400 | `context.claimantRoute` was absent or null. |
-| `ROUTE_NOT_SUPPORTED` | 400 | `context.claimantRoute` is a recognised value (`developer`, `contractor`, `reverse_charge_cis`) but is not yet accepted as input to this endpoint. |
+| `error.code`             | HTTP status | Meaning                                                                                                                                            |
+| ------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MISSING_CLAIMANT_ROUTE` | 400         | `context.claimantRoute` was absent or null.                                                                                                        |
+| `ROUTE_NOT_SUPPORTED`    | 400         | `context.claimantRoute` is a recognised value (`developer`, `contractor`, `reverse_charge_cis`) but is not yet accepted as input to this endpoint. |
 
 The OpenAPI spec's 400 response for this endpoint now lists all three codes in the `error.code` enum so generated clients can branch on them.
 
-#### MCP — `poll_authentication` response shape *(breaking for clients reading `api_key` or `setup_instructions`)*
+#### MCP — `poll_authentication` response shape _(breaking for clients reading `api_key` or `setup_instructions`)_
 
 The `status: "ready"` response from the `poll_authentication` MCP tool no longer includes `api_key` or `setup_instructions`. These fields have been replaced by `key_retrieval_url`:
 
-| Removed field | Replacement |
-|---|---|
-| `api_key` | `key_retrieval_url` — a one-time browser URL the user opens to retrieve their key |
+| Removed field        | Replacement                                                                       |
+| -------------------- | --------------------------------------------------------------------------------- |
+| `api_key`            | `key_retrieval_url` — a one-time browser URL the user opens to retrieve their key |
 | `setup_instructions` | Config snippets are now shown on the key-retrieval page, not in the tool response |
 
 **Action required:** Update any agent workflow that reads `response.api_key` from `poll_authentication`. Instead, surface `key_retrieval_url` to the user and instruct them to open it in a browser to retrieve their key and copy-paste the MCP config snippet.
@@ -53,12 +80,12 @@ The `status: "denied"` outcome is also now documented as a possible response val
 
 The VAT classifier now automatically routes four additional categories of HMRC-disallowed items to `not_reclaimable` based on line-text matching, without requiring a `vatComplexTypeHint`. These checks fire before the main classification path and apply across all claimant routes.
 
-| Category | HMRC basis |
-|---|---|
+| Category                                                                                        | HMRC basis                       |
+| ----------------------------------------------------------------------------------------------- | -------------------------------- |
 | Electric gate motor / automated gate components (motors, actuators, remote controls, intercoms) | HMRC DIY disallowable goods list |
 | Separately invoiced transport / haulage (standalone haulage charges, freight, carriage charges) | HMRC DIY disallowable goods list |
-| Broadband / telecoms connection (broadband installation, fibre, internet connection) | HMRC DIY disallowable goods list |
-| CCTV and video surveillance (cameras, NVR/DVR recorders, IP cameras, camera systems) | Notice 708 §13.9 |
+| Broadband / telecoms connection (broadband installation, fibre, internet connection)            | HMRC DIY disallowable goods list |
+| CCTV and video surveillance (cameras, NVR/DVR recorders, IP cameras, camera systems)            | Notice 708 §13.9                 |
 
 Each blocked category returns a plain-English HMRC-referenced explanation in `rule.explanation`. When a blocked item appears on a mixed-supply line alongside qualifying works, the entire line is blocked and `rule.explanation` instructs the supplier to reissue separate lines.
 
@@ -76,13 +103,13 @@ Carve-outs preserved: manual/pedestrian gates without powered components remain 
 
 The VAT classifier now automatically routes five additional categories of HMRC-disallowed items to `not_reclaimable` based on line-text matching, without requiring a `vatComplexTypeHint`. These checks fire before the main classification path and apply across all claimant routes.
 
-| Category | HMRC basis |
-|---|---|
-| Outdoor leisure facilities (outdoor swimming pools, hot tubs, jacuzzis, tennis courts) | Notice 708 §3.3.5 |
-| Electrically operated / motorised blinds and shutters | HMRC DIY disallowable list (updated March 2025) |
-| Purchased plant, tools, and equipment (cement mixers, wheelbarrows, power tools) | HMRC DIY disallowable list |
-| Demolition or site investigation before planning permission was granted | Notice 708 §3.3.6 |
-| Soft furnishings (curtains, drapes) and garden items (outdoor furniture, gazebos, pergolas, summer houses) | HMRC DIY disallowable list; Notice 708 §3.3.5 |
+| Category                                                                                                   | HMRC basis                                      |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Outdoor leisure facilities (outdoor swimming pools, hot tubs, jacuzzis, tennis courts)                     | Notice 708 §3.3.5                               |
+| Electrically operated / motorised blinds and shutters                                                      | HMRC DIY disallowable list (updated March 2025) |
+| Purchased plant, tools, and equipment (cement mixers, wheelbarrows, power tools)                           | HMRC DIY disallowable list                      |
+| Demolition or site investigation before planning permission was granted                                    | Notice 708 §3.3.6                               |
+| Soft furnishings (curtains, drapes) and garden items (outdoor furniture, gazebos, pergolas, summer houses) | HMRC DIY disallowable list; Notice 708 §3.3.5   |
 
 Each blocked category returns a plain-English HMRC-referenced explanation in `rule.explanation`. When a blocked item appears on a mixed-supply line alongside qualifying works, the entire line is blocked and `rule.explanation` instructs the supplier to reissue separate lines.
 
@@ -109,7 +136,7 @@ Tool descriptions visible to AI agents and MCP clients no longer reference inter
 
 ### Changed
 
-#### MCP — anonymous `initialize` is allowed again *(reverts a [1.0.0] breaking change)*
+#### MCP — anonymous `initialize` is allowed again _(reverts a [1.0.0] breaking change)_
 
 [1.0.0] announced that `initialize` without a `Bearer` token would return `HTTP 401`. That
 change has been reverted. `initialize` is now unauthenticated for all clients, and auth is
@@ -117,7 +144,7 @@ enforced inward at the individual tool calls that require it. Two distinct respo
 
 - **No `Authorization` header at all** — a gated `tools/call` returns `HTTP 200` with a
   JSON-RPC `result` whose body is `{ "status": "registration_required", "url": …,
-  "retryAfterRegistration": true }`. There is no `ok` field and no `WWW-Authenticate`
+"retryAfterRegistration": true }`. There is no `ok` field and no `WWW-Authenticate`
   header. Present the `url` to the user and retry the original call once they have a key.
 - **An invalid, expired or revoked `Bearer` token** — returns `HTTP 401` with
   `WWW-Authenticate: Bearer resource_metadata=…` (RFC 9728) and
@@ -172,7 +199,7 @@ Initial public release of the VATBuild v1 REST API and MCP server.
 
 ### Changed
 
-#### MCP — `initialize` now requires authentication *(breaking for anonymous session clients)*
+#### MCP — `initialize` now requires authentication _(breaking for anonymous session clients)_
 
 Spec-compliant MCP session clients (Claude Desktop, ChatGPT connector) that send
 `initialize` without a `Bearer` token now receive `HTTP 401` with a
@@ -183,6 +210,7 @@ discovery flow (RFC 9728).
 session and then call public tools like `check_line_item`.
 
 **Who is not affected:**
+
 - Stateless HTTP callers (curl, REST pipelines) that POST directly to `/mcp`
   without an `initialize` step — these are unaffected.
 - Callers that already present a valid `Bearer` key on `initialize`.
@@ -201,8 +229,8 @@ caused misclassification.
 
 **Current warning code:**
 
-| `code` | Trigger | Effect |
-|---|---|---|
+| `code`                | Trigger                                                                  | Effect                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | `ESM_STATUS_V2_VALUE` | `item.esmStatus` is `"none"` or `"supply_and_install"` (stale v2 values) | Value treated as `null` (non-ESM); ESM supply-and-install items are misclassified until the pipeline is updated |
 
 **Action:** Check every `ok: true` response for a non-empty `warnings` array. If
@@ -215,11 +243,11 @@ after correcting the pipeline.
 
 `list_projects` now accepts an optional `filter` object with the following fields:
 
-| Field | Type | Description |
-|---|---|---|
-| `outstandingActionsOnly` | `boolean` | When `true`, returns only projects with at least one VAT action badge in `"action"` status. |
-| `journeyStatus` | `string` | Filter by journey stage (`"not_started"`, `"in_progress"`, `"ready"`, etc.). |
-| `minReadinessScore` | `number` | Return only projects whose readiness score is ≥ this value. Projects with a null score are excluded. |
+| Field                    | Type      | Description                                                                                          |
+| ------------------------ | --------- | ---------------------------------------------------------------------------------------------------- |
+| `outstandingActionsOnly` | `boolean` | When `true`, returns only projects with at least one VAT action badge in `"action"` status.          |
+| `journeyStatus`          | `string`  | Filter by journey stage (`"not_started"`, `"in_progress"`, `"ready"`, etc.).                         |
+| `minReadinessScore`      | `number`  | Return only projects whose readiness score is ≥ this value. Projects with a null score are excluded. |
 
 All three fields are optional and can be combined. Omitting `filter` entirely returns all projects (existing behaviour, unchanged).
 

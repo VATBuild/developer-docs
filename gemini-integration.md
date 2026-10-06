@@ -303,10 +303,12 @@ for part in response.candidates[0].content.parts:
 ```json
 {
   "result": {
-    "content": [{
-      "type": "text",
-      "text": "{\"ok\":true,\"data\":{\"outcome\":{\"claimRoute\":\"supplier_correction\",\"claimantReclaimBasis\":\"0\",\"supplierInvoiceRate\":\"0\",\"reviewStatus\":\"approved\",\"noActionNote\":null,\"firedRuleId\":\"rule_3236aaa605cdb515\"},\"reclaimAmount\":\"840.00\",\"firedRuleId\":\"rule_3236aaa605cdb515\",\"rule\":{\"label\":\"New build service — supplier overcharged VAT\",\"noticeRef\":\"Notice 708 s3.3\",\"explanation\":\"Qualifying construction service should be zero-rated on a new build; supplier charged above 0% — supplier correction required.\"}}}"
-    }]
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"ok\":true,\"data\":{\"outcome\":{\"claimRoute\":\"supplier_correction\",\"claimantReclaimBasis\":\"0\",\"supplierInvoiceRate\":\"0\",\"reviewStatus\":\"approved\",\"noActionNote\":null,\"firedRuleId\":\"rule_3236aaa605cdb515\"},\"reclaimAmount\":\"840.00\",\"firedRuleId\":\"rule_3236aaa605cdb515\",\"rule\":{\"label\":\"New build service — supplier overcharged VAT\",\"noticeRef\":\"Notice 708 s3.3\",\"explanation\":\"Qualifying construction service should be zero-rated on a new build; supplier charged above 0% — supplier correction required.\"}}}"
+      }
+    ]
   }
 }
 ```
@@ -403,13 +405,13 @@ Step 8 — reclassify_companion_items (when crossItemContextRequired = true)
 When `list_line_items` returns an item with `claimRoute: "pending_complex_answer"`,
 read `vatComplexType` to know which question to ask the user. Common cases:
 
-| `vatComplexType` | Question to ask |
-|---|---|
-| `vague_description` | "What does this line actually represent — labour, materials, a professional fee, or something else?" |
-| `esm_install` | "Is this the supply and installation of an energy-saving material (insulation, solar PV, heat pump) by the same contractor?" |
-| `disability_adaptation` | "Is this work being carried out for a disabled or chronically sick person under the HMRC disability adaptation relief?" |
-| `fitted_furniture` | "Is this either (a) a fitted kitchen that was both supplied and installed by the same contractor, or (b) a basic fitted wardrobe consisting only of a wall-to-wall unit with a hanging rail or shelf for clothes and shelves — with no drawers, shoe racks, or decorative panelling?" |
-| `soft_landscaping` | "Is this landscaping required by a planning condition?" |
+| `vatComplexType`        | Question to ask                                                                                                                                                                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vague_description`     | "What does this line actually represent — labour, materials, a professional fee, or something else?"                                                                                                                                                                                  |
+| `esm_install`           | "Is this the supply and installation of an energy-saving material (insulation, solar PV, heat pump) by the same contractor?"                                                                                                                                                          |
+| `disability_adaptation` | "Is this work being carried out for a disabled or chronically sick person under the HMRC disability adaptation relief?"                                                                                                                                                               |
+| `fitted_furniture`      | "Is this either (a) a fitted kitchen that was both supplied and installed by the same contractor, or (b) a basic fitted wardrobe consisting only of a wall-to-wall unit with a hanging rail or shelf for clothes and shelves — with no drawers, shoe racks, or decorative panelling?" |
+| `soft_landscaping`      | "Is this landscaping required by a planning condition?"                                                                                                                                                                                                                               |
 
 Do not guess the answer. Ask the user, then call `answer_vat_complex_question`.
 
@@ -419,32 +421,32 @@ Do not guess the answer. Ask the user, then call `answer_vat_complex_question`.
 
 When creating an API key, grant only the scopes the agent needs.
 
-| Scope | MCP tools covered | REST endpoints |
-|---|---|---|
-| *(none)* | `check_line_item`, `create_account`, `authenticate_account` | `GET /api/v1/check-line-item` |
-| `projects:read` | `check_account_status`, `list_projects`, `list_line_items`, `list_invoices`, `assess_project_eligibility` | `GET /api/v1/projects`, `GET /api/v1/line-items` |
-| `projects:write` | `set_up_project` | `POST /api/v1/projects` |
-| `line_items:write` | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data` | — |
-| `jobs:read` | *(REST polling only — no MCP tool currently uses this scope; MCP clients should use `list_invoices` for extraction status)* | `GET /api/v1/jobs/{jobId}` |
-| `invoices:write` | `submit_invoice_data` (upload-only) | `POST /api/v1/invoices`, `POST /api/v1/invoices/lock` |
+| Scope              | MCP tools covered                                                                                                           | REST endpoints                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| _(none)_           | `check_line_item`, `create_account`, `authenticate_account`                                                                 | `GET /api/v1/check-line-item`                         |
+| `projects:read`    | `check_account_status`, `list_projects`, `list_line_items`, `list_invoices`, `assess_project_eligibility`                   | `GET /api/v1/projects`, `GET /api/v1/line-items`      |
+| `projects:write`   | `set_up_project`                                                                                                            | `POST /api/v1/projects`                               |
+| `line_items:write` | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data`                       | —                                                     |
+| `jobs:read`        | _(REST polling only — no MCP tool currently uses this scope; MCP clients should use `list_invoices` for extraction status)_ | `GET /api/v1/jobs/{jobId}`                            |
+| `invoices:write`   | `submit_invoice_data` (upload-only)                                                                                         | `POST /api/v1/invoices`, `POST /api/v1/invoices/lock` |
 
 **Recommended scope sets:**
 
-| Use case | Scopes |
-|---|---|
-| Read-only analysis (classify only) | *(none required)* |
-| Read-only project access | `projects:read` |
-| Full end-to-end workflow | All five scopes |
+| Use case                           | Scopes            |
+| ---------------------------------- | ----------------- |
+| Read-only analysis (classify only) | _(none required)_ |
+| Read-only project access           | `projects:read`   |
+| Full end-to-end workflow           | All five scopes   |
 
 ---
 
 ## Rate limits
 
-| Request type | Limit |
-|---|---|
-| All requests per API key or IP | 60 per minute |
-| Write tools (`route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data`) | 10 per minute |
-| `create_account` / `authenticate_account` | 3 per hour per IP |
+| Request type                                                                                                        | Limit             |
+| ------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| All requests per API key or IP                                                                                      | 60 per minute     |
+| Write tools (`route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data`) | 10 per minute     |
+| `create_account` / `authenticate_account`                                                                           | 3 per hour per IP |
 
 Responses that exceed the limit return HTTP 429 with a `Retry-After` header.
 Implement exponential back-off when polling `list_invoices` after `submit_invoice_data`.
@@ -473,7 +475,13 @@ authorization server metadata includes:
   "authorization_endpoint": "https://vatbuild.com/oauth/authorize",
   "token_endpoint": "https://vatbuild.com/oauth/token",
   "registration_endpoint": "https://vatbuild.com/oauth/register",
-  "scopes_supported": ["projects:read", "projects:write", "line_items:write", "jobs:read", "invoices:write"],
+  "scopes_supported": [
+    "projects:read",
+    "projects:write",
+    "line_items:write",
+    "jobs:read",
+    "invoices:write"
+  ],
   "code_challenge_methods_supported": ["S256"],
   "pkce_required": true,
   "grant_types_supported": ["authorization_code", "refresh_token"]
@@ -502,11 +510,11 @@ the API key approach is simpler and recommended.
 
 ## Troubleshooting
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| Tool calls return `registration_required` | Bearer key missing or wrong header name | Confirm the header is `Authorization: Bearer vb_live_...` (not `X-Api-Key`) |
-| HTTP 429 on tool calls | Rate limit exceeded | Wait for `Retry-After` seconds; reduce polling frequency |
-| HTTP 403 on a specific tool | API key lacks the required scope | Regenerate the key with the missing scope ticked |
-| `submit_invoice_data` returns `ASSESSMENT_NOT_CONFIRMED` | Profile wizard not completed | User must visit `projectUrl` in the VATBuild web app and confirm their profile |
+| Symptom                                                   | Cause                                                                       | Fix                                                                                                        |
+| --------------------------------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Tool calls return `registration_required`                 | Bearer key missing or wrong header name                                     | Confirm the header is `Authorization: Bearer vb_live_...` (not `X-Api-Key`)                                |
+| HTTP 429 on tool calls                                    | Rate limit exceeded                                                         | Wait for `Retry-After` seconds; reduce polling frequency                                                   |
+| HTTP 403 on a specific tool                               | API key lacks the required scope                                            | Regenerate the key with the missing scope ticked                                                           |
+| `submit_invoice_data` returns `ASSESSMENT_NOT_CONFIRMED`  | Profile wizard not completed                                                | User must visit `projectUrl` in the VATBuild web app and confirm their profile                             |
 | `check_line_item` always returns `pending_complex_answer` | `vatComplexTypeHint` matches a `confirm` type and `confirmedAnswer` is null | Pass `confirmedAnswer` with the user's answer, or omit `vatComplexTypeHint` and let the engine auto-detect |
-| Gemini CLI doesn't list VATBuild tools | Settings file syntax error | Validate `~/.gemini/settings.json` with a JSON linter; check the key is `mcpServers`, not `mcp_servers` |
+| Gemini CLI doesn't list VATBuild tools                    | Settings file syntax error                                                  | Validate `~/.gemini/settings.json` with a JSON linter; check the key is `mcpServers`, not `mcp_servers`    |

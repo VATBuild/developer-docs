@@ -58,9 +58,9 @@ Edit the `context` and `item` objects at the bottom of `basic_query.js`:
 
 ```js
 const context = {
-  claimantRoute: "self_build_431c",   // Change to your route
+  claimantRoute: "self_build_431c", // Change to your route
   newDwelling: "yes",
-  buildingType: "barn conversion",    // Required for 431C routing
+  buildingType: "barn conversion", // Required for 431C routing
 };
 
 const item = {
@@ -74,24 +74,24 @@ const item = {
 
 ## Claimant routes
 
-| `claimantRoute` | Project type | Expected service VAT rate |
-|---|---|---|
-| `self_build_431nb` | New build — VAT431NB | 0% |
-| `self_build_431c` | Qualifying conversion — VAT431C | 5% |
-| `self_build_standard` | Standard renovation | 20% |
-| `self_build_reduced` | Empty dwelling (2+ years) | 5% at source |
-| `developer` | Developer input-tax recovery | Varies |
-| `contractor` | Contractor input-tax recovery | Varies |
+| `claimantRoute`       | Project type                    | Expected service VAT rate |
+| --------------------- | ------------------------------- | ------------------------- |
+| `self_build_431nb`    | New build — VAT431NB            | 0%                        |
+| `self_build_431c`     | Qualifying conversion — VAT431C | 5%                        |
+| `self_build_standard` | Standard renovation             | 20%                       |
+| `self_build_reduced`  | Empty dwelling (2+ years)       | 5% at source              |
+| `developer`           | Developer input-tax recovery    | Varies                    |
+| `contractor`          | Contractor input-tax recovery   | Varies                    |
 
 ## Supply types
 
-| `supplyType` | Description |
-|---|---|
-| `labour` | Labour-only service |
-| `materials` | Self-purchased materials |
-| `subcontractor` | Subcontractor services |
-| `supply_and_install` | Combined supply and installation |
-| `installation_service` | Installation service only |
+| `supplyType`            | Description                        |
+| ----------------------- | ---------------------------------- |
+| `labour`                | Labour-only service                |
+| `materials`             | Self-purchased materials           |
+| `subcontractor`         | Subcontractor services             |
+| `supply_and_install`    | Combined supply and installation   |
+| `installation_service`  | Installation service only          |
 | `professional_services` | Architect, surveyor, engineer fees |
 
 ## Rate limits

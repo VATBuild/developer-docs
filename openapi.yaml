@@ -163,7 +163,6 @@ components:
   # ── Reusable schemas ────────────────────────────────────────────────────────
 
   schemas:
-
     # ── Envelope wrappers ───────────────────────────────────────────────────
 
     OkEnvelope:
@@ -242,14 +241,10 @@ components:
           example: barn conversion
         claimantRoute:
           type: string
-          enum:
-            - self_build_431nb
-            - self_build_431c
-            - self_build_standard
-            - self_build_reduced
           description: |
-            Claimant route from the project profile wizard. Accepted values for
-            `POST /api/v1/check-line-item`:
+            VAT claimant route for the project.
+
+            The four `self_build_*` values are scheme-specific sub-routes for self-builders:
               - `self_build_431nb` — new-build self-build; services zero-rated,
                 materials 20% reclaimable via VAT431NB form.
               - `self_build_431c` — qualifying conversion; services 5% reclaimable
@@ -259,15 +254,31 @@ components:
               - `self_build_reduced` — renovation of an empty dwelling; 5% reduced
                 rate at source, no refund scheme.
 
-            The values `developer` and `contractor` are recognised internally but
-            are not yet accepted as input — submitting either returns HTTP 400
-            with `error.code: "ROUTE_NOT_SUPPORTED"`. They are planned for a
-            future release.
+            `developer` and `contractor` are top-level identity values for those
+            claimant types (input-tax recovery via VAT return, not a 431 form).
+
+            `self_build` is a **legacy/generic placeholder** that normalises to a
+            specific sub-route at runtime on `POST /api/v1/projects`.
+
+            **Endpoint-specific acceptance:**
+
+            - `POST /api/v1/projects` — all seven values are accepted. `self_build`
+              is normalised to a specific sub-route based on `buildingType` at save time.
+            - `POST /api/v1/check-line-item` — only the four specific `self_build_*`
+              values are accepted. Submitting `developer`, `contractor`, or `self_build`
+              returns HTTP 400 with `error.code: "ROUTE_NOT_SUPPORTED"`.
 
             The value `reverse_charge_cis` is a **stored-only** value that may
             appear on line items returned by `GET /api/v1/projects/:id/line-items`
-            but is never a valid input to `POST /api/v1/check-line-item`.
-            Submitting it returns HTTP 400 with `error.code: "ROUTE_NOT_SUPPORTED"`.
+            but is never a valid input to either endpoint.
+          enum:
+            - self_build_431nb
+            - self_build_431c
+            - self_build_standard
+            - self_build_reduced
+            - developer
+            - contractor
+            - self_build
           example: self_build_431nb
 
     # ── Check line item ─────────────────────────────────────────────────────
@@ -403,6 +414,16 @@ components:
             - `5` — 431C conversion / self_build_reduced (reduced rate at source)
             - `20` — self_build_standard (renovation/extension, no relief scheme)
             - `null` — Developer / Contractor routes (concept does not apply)
+        claimantType:
+          type: [string, "null"]
+          enum: ["self_builder", "developer", "contractor", null]
+          description: |
+            Claimant identity derived from `claimantRoute`. Computed by
+            `claimantTypeFromRoute(claimantRoute)` at classification time.
+            - `"self_builder"` — any `self_build_*` route, including the generic `self_build`
+            - `"developer"` — `developer` route
+            - `"contractor"` — `contractor` route
+            - `null` — route is absent (null/empty) or unrecognised
         matrixRate:
           type: [number, "null"]
           description: |
@@ -411,7 +432,15 @@ components:
 
     VatOutcome:
       type: object
-      required: [claimRoute, claimantReclaimBasis, supplierInvoiceRate, reviewStatus, noActionNote, firedRuleId]
+      required:
+        [
+          claimRoute,
+          claimantReclaimBasis,
+          supplierInvoiceRate,
+          reviewStatus,
+          noActionNote,
+          firedRuleId,
+        ]
       description: Raw VAT routing outcome from the classification engine.
       properties:
         claimRoute:
@@ -873,7 +902,18 @@ components:
 
     ProjectSummary:
       type: object
-      required: [projectId, name, journeyStatus, journeyStage, profileConfirmed, eligibleReclaim, netSpend, readinessScore, createdAt]
+      required:
+        [
+          projectId,
+          name,
+          journeyStatus,
+          journeyStage,
+          profileConfirmed,
+          eligibleReclaim,
+          netSpend,
+          readinessScore,
+          createdAt,
+        ]
       properties:
         projectId:
           type: string
@@ -1022,8 +1062,15 @@ components:
                 summary:
                   type: object
                   required:
-                    [totalHmrcClaimAmount, totalSupplierCorrectionAmount, totalReclaimableAmount,
-                     itemCount, pendingItemCount, unresolvedItemCount, reportGeneratedAt]
+                    [
+                      totalHmrcClaimAmount,
+                      totalSupplierCorrectionAmount,
+                      totalReclaimableAmount,
+                      itemCount,
+                      pendingItemCount,
+                      unresolvedItemCount,
+                      reportGeneratedAt,
+                    ]
                   properties:
                     totalHmrcClaimAmount:
                       type: string
@@ -1072,7 +1119,8 @@ components:
                     no supplier correction items in the project.
                   items:
                     type: object
-                    required: [supplierName, supplierVatNumber, correctionAmount, invoiceCount, lineItemIds]
+                    required:
+                      [supplierName, supplierVatNumber, correctionAmount, invoiceCount, lineItemIds]
                     properties:
                       supplierName:
                         type: [string, "null"]
@@ -1191,7 +1239,7 @@ components:
       properties:
         libraryType:
           type: string
-          enum: [new_build, conversion, renovation]
+          enum: [new_build, conversion, renovation, empty_property]
         totalPackages:
           type: integer
         categories:
@@ -1267,7 +1315,8 @@ components:
     ClaimantRoute:
       type: object
       description: Claimant-route configuration entry.
-      required: [key, label, summaryTabLabel, isHmrcClaimScheme, allowedClaimRouteOutcomes, checklistKeys]
+      required:
+        [key, label, summaryTabLabel, isHmrcClaimScheme, allowedClaimRouteOutcomes, checklistKeys]
       properties:
         key:
           type: string
@@ -1333,8 +1382,9 @@ components:
                     - `MISSING_CLAIMANT_ROUTE` — `context.claimantRoute` was absent or null.
                       Pass the project's claimant route (e.g. `"self_build_431nb"`).
                     - `ROUTE_NOT_SUPPORTED` — `context.claimantRoute` is a recognised value
-                      but is not yet accepted as input (e.g. `"developer"`, `"contractor"`,
-                      `"reverse_charge_cis"`). See `claimantRoute` description for details.
+                      but is not yet accepted as input (e.g. `"self_build"`, `"developer"`,
+                      `"contractor"`, `"reverse_charge_cis"`). See `claimantRoute` description
+                      for details.
                 message:
                   type: string
                   description: Human-readable detail or semicolon-separated Zod field errors.
@@ -1637,7 +1687,6 @@ components:
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
 paths:
-
   /api/v1/check-line-item:
     post:
       operationId: checkLineItem
@@ -1744,7 +1793,7 @@ paths:
               allOf:
                 - $ref: "#/components/schemas/InlineProjectContext"
                 - type: object
-                  required: [name]
+                  required: [name, claimantRoute]
                   properties:
                     name:
                       type: string
@@ -2409,7 +2458,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [new_build, conversion, renovation]
+            enum: [new_build, conversion, renovation, empty_property]
           description: Which work-package library to return.
       responses:
         "200":

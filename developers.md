@@ -4,11 +4,11 @@ Integrate the VATBuild UK construction VAT routing engine into your own tools, a
 
 ## Integration paths
 
-| Method | Endpoint | Best for |
-|---|---|---|
-| `POST` | `/api/v1/check-line-item` | Server-side integrations, accountancy software, batch scripts |
-| `POST` | `/mcp` | AI agents, Claude Desktop, MCP-capable tools |
-| `GET` | `/api-docs` | Interactive Swagger UI — explore and test without writing code |
+| Method | Endpoint                  | Best for                                                       |
+| ------ | ------------------------- | -------------------------------------------------------------- |
+| `POST` | `/api/v1/check-line-item` | Server-side integrations, accountancy software, batch scripts  |
+| `POST` | `/mcp`                    | AI agents, Claude Desktop, MCP-capable tools                   |
+| `GET`  | `/api-docs`               | Interactive Swagger UI — explore and test without writing code |
 
 ---
 
@@ -106,13 +106,13 @@ For Claude Desktop, use the ready-to-paste config in [`docs/public/mcp/claude-co
 
 ## Documentation
 
-| Document | Description |
-|---|---|
-| [API Reference](README.md) | Full endpoint docs: request/response schemas, all fields, error codes, and rate-limit notes |
-| [VAT Routing Guide](routing-guide.md) | How the routing engine classifies line items — all claim routes, supply types, rule IDs, and HMRC notice references |
-| [MCP Setup Guide](mcp/README.md) | Connect Claude Desktop or any MCP-capable agent to VATBuild over Streamable HTTP |
-| [OpenAPI 3.1 YAML](openapi.yaml) | Machine-readable spec — import into Postman, Insomnia, or generate a typed client automatically |
-| [Interactive Swagger UI](https://vatbuild.com/api-docs) | Explore and test every endpoint in the browser |
+| Document                                                | Description                                                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| [API Reference](README.md)                              | Full endpoint docs: request/response schemas, all fields, error codes, and rate-limit notes                         |
+| [VAT Routing Guide](routing-guide.md)                   | How the routing engine classifies line items — all claim routes, supply types, rule IDs, and HMRC notice references |
+| [MCP Setup Guide](mcp/README.md)                        | Connect Claude Desktop or any MCP-capable agent to VATBuild over Streamable HTTP                                    |
+| [OpenAPI 3.1 YAML](openapi.yaml)                        | Machine-readable spec — import into Postman, Insomnia, or generate a typed client automatically                     |
+| [Interactive Swagger UI](https://vatbuild.com/api-docs) | Explore and test every endpoint in the browser                                                                      |
 
 ---
 

@@ -300,22 +300,22 @@ For full details on handling `pending_complex_answer` items, see
 
 When creating an API key, grant only the scopes the agent needs.
 
-| Scope | MCP tools covered | REST endpoints |
-|---|---|---|
-| *(none)* | `check_line_item`, `create_account`, `authenticate_account` | `GET /api/v1/check-line-item` |
-| `projects:read` | `check_account_status`, `list_projects`, `list_line_items`, `list_invoices`, `assess_project_eligibility` | `GET /api/v1/projects`, `GET /api/v1/line-items` |
-| `projects:write` | `set_up_project` | `POST /api/v1/projects` |
-| `line_items:write` | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data` | — |
-| `jobs:read` | — | `GET /api/v1/jobs/{jobId}` |
-| `invoices:write` | `submit_invoice_data` (upload-only) | `POST /api/v1/invoices`, `POST /api/v1/invoices/lock` |
+| Scope              | MCP tools covered                                                                                         | REST endpoints                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| _(none)_           | `check_line_item`, `create_account`, `authenticate_account`                                               | `GET /api/v1/check-line-item`                         |
+| `projects:read`    | `check_account_status`, `list_projects`, `list_line_items`, `list_invoices`, `assess_project_eligibility` | `GET /api/v1/projects`, `GET /api/v1/line-items`      |
+| `projects:write`   | `set_up_project`                                                                                          | `POST /api/v1/projects`                               |
+| `line_items:write` | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data`     | —                                                     |
+| `jobs:read`        | —                                                                                                         | `GET /api/v1/jobs/{jobId}`                            |
+| `invoices:write`   | `submit_invoice_data` (upload-only)                                                                       | `POST /api/v1/invoices`, `POST /api/v1/invoices/lock` |
 
 **Recommended scope sets:**
 
-| Use case | Scopes |
-|---|---|
-| Read-only analysis (classify only) | *(none required)* |
-| Read-only project access | `projects:read` |
-| Full end-to-end workflow | All five scopes |
+| Use case                           | Scopes            |
+| ---------------------------------- | ----------------- |
+| Read-only analysis (classify only) | _(none required)_ |
+| Read-only project access           | `projects:read`   |
+| Full end-to-end workflow           | All five scopes   |
 
 ---
 
@@ -324,11 +324,11 @@ When creating an API key, grant only the scopes the agent needs.
 See [gemini-integration.md — Rate limits](gemini-integration.md#rate-limits) for
 the full rate-limit table. In summary:
 
-| Request type | Limit |
-|---|---|
-| All requests per authenticated user (userId or API key) or unauthenticated IP | 60 per minute |
-| Write tools (`route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data`) | 10 per minute |
-| `create_account` / `authenticate_account` | 3 per hour per IP |
+| Request type                                                                                                        | Limit             |
+| ------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| All requests per authenticated user (userId or API key) or unauthenticated IP                                       | 60 per minute     |
+| Write tools (`route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data`) | 10 per minute     |
+| `create_account` / `authenticate_account`                                                                           | 3 per hour per IP |
 
 HTTP 429 responses include a `Retry-After` header. Implement exponential back-off
 when polling `list_invoices` after `submit_invoice_data`.
@@ -359,7 +359,13 @@ Both endpoints return RFC 8414 / RFC 9728 metadata and are always live.
   "authorization_endpoint": "https://vatbuild.com/oauth/authorize",
   "token_endpoint": "https://vatbuild.com/oauth/token",
   "registration_endpoint": "https://vatbuild.com/oauth/register",
-  "scopes_supported": ["projects:read", "projects:write", "line_items:write", "jobs:read", "invoices:write"],
+  "scopes_supported": [
+    "projects:read",
+    "projects:write",
+    "line_items:write",
+    "jobs:read",
+    "invoices:write"
+  ],
   "code_challenge_methods_supported": ["S256"],
   "pkce_required": true,
   "grant_types_supported": ["authorization_code", "refresh_token"]
@@ -373,6 +379,7 @@ Both endpoints return RFC 8414 / RFC 9728 metadata and are always live.
    this `client_id` in the OAuth configuration panel.
 
 2. **Authorization** — ChatGPT redirects the user to:
+
    ```
    https://vatbuild.com/oauth/authorize
      ?client_id=<your_client_id>
@@ -383,6 +390,7 @@ Both endpoints return RFC 8414 / RFC 9728 metadata and are always live.
      &code_challenge_method=S256
      &state=<csrf_state>
    ```
+
    The user logs in to VATBuild (or creates an account) and grants consent.
 
 3. **Token exchange** — `POST /oauth/token` with the auth code and `code_verifier`.
@@ -393,14 +401,14 @@ Both endpoints return RFC 8414 / RFC 9728 metadata and are always live.
 
 **Configuring OAuth in GPT Builder:**
 
-| Field | Value |
-|---|---|
-| Authentication type | OAuth |
-| Grant type | Authorization code with PKCE |
-| Authorization URL | `https://vatbuild.com/oauth/authorize` |
-| Token URL | `https://vatbuild.com/oauth/token` |
-| Scope | `projects:read projects:write line_items:write jobs:read invoices:write` |
-| Token exchange method | Default (POST body) |
+| Field                 | Value                                                                    |
+| --------------------- | ------------------------------------------------------------------------ |
+| Authentication type   | OAuth                                                                    |
+| Grant type            | Authorization code with PKCE                                             |
+| Authorization URL     | `https://vatbuild.com/oauth/authorize`                                   |
+| Token URL             | `https://vatbuild.com/oauth/token`                                       |
+| Scope                 | `projects:read projects:write line_items:write jobs:read invoices:write` |
+| Token exchange method | Default (POST body)                                                      |
 
 > **Prerequisite:** The VATBuild deployment must have `MCP_OAUTH_ENABLED=true` for
 > the `/oauth/authorize`, `/oauth/token`, and `/oauth/register` endpoints to be
@@ -414,14 +422,14 @@ approach (Bearer token in headers) is simpler and equally secure.
 
 ## Troubleshooting
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| Tool calls return `registration_required` | Bearer key missing or wrong header name | Confirm the header is `Authorization: Bearer vb_live_...` (not `X-Api-Key`) |
-| HTTP 429 on tool calls | Rate limit exceeded | Wait for `Retry-After` seconds; reduce polling frequency |
-| HTTP 403 on a specific tool | API key lacks the required scope | Regenerate the key with the missing scope ticked |
-| OAuth redirect returns 404 | `MCP_OAUTH_ENABLED` not set | Contact the VATBuild operator to enable the OAuth endpoints |
-| `submit_invoice_data` returns `ASSESSMENT_NOT_CONFIRMED` | Profile wizard not completed | User must visit `projectUrl` in the VATBuild web app and confirm their profile |
-| Tools panel shows "Connection failed" | ChatGPT cannot reach the MCP endpoint | Verify the URL is exactly `https://vatbuild.com/mcp` (no trailing slash) |
-| GPT Action always returns an error schema | OpenAPI import issue | Re-import from `https://vatbuild.com/docs/openapi.yaml` and check the schema validates |
-| Connector does not appear after setup | ChatGPT session not refreshed | Reload the ChatGPT page and start a new conversation |
-| OAuth authorisation page returns 404 | OAuth not enabled on the VATBuild deployment | Contact the VATBuild operator to enable `MCP_OAUTH_ENABLED=true` |
+| Symptom                                                  | Cause                                        | Fix                                                                                    |
+| -------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Tool calls return `registration_required`                | Bearer key missing or wrong header name      | Confirm the header is `Authorization: Bearer vb_live_...` (not `X-Api-Key`)            |
+| HTTP 429 on tool calls                                   | Rate limit exceeded                          | Wait for `Retry-After` seconds; reduce polling frequency                               |
+| HTTP 403 on a specific tool                              | API key lacks the required scope             | Regenerate the key with the missing scope ticked                                       |
+| OAuth redirect returns 404                               | `MCP_OAUTH_ENABLED` not set                  | Contact the VATBuild operator to enable the OAuth endpoints                            |
+| `submit_invoice_data` returns `ASSESSMENT_NOT_CONFIRMED` | Profile wizard not completed                 | User must visit `projectUrl` in the VATBuild web app and confirm their profile         |
+| Tools panel shows "Connection failed"                    | ChatGPT cannot reach the MCP endpoint        | Verify the URL is exactly `https://vatbuild.com/mcp` (no trailing slash)               |
+| GPT Action always returns an error schema                | OpenAPI import issue                         | Re-import from `https://vatbuild.com/docs/openapi.yaml` and check the schema validates |
+| Connector does not appear after setup                    | ChatGPT session not refreshed                | Reload the ChatGPT page and start a new conversation                                   |
+| OAuth authorisation page returns 404                     | OAuth not enabled on the VATBuild deployment | Contact the VATBuild operator to enable `MCP_OAUTH_ENABLED=true`                       |
