@@ -43,21 +43,23 @@ Sign up at [vatbuild.com](https://vatbuild.com), go to **Settings → API Keys**
 
 ## All tools
 
-| Tool                          | Auth       | Description                                                                                                                                                   |
-| ----------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check_line_item`             | Public     | Classify a single invoice line against HMRC Notice 708 — stateless, no persistence                                                                            |
-| `create_account`              | Public     | Start account registration — sends a confirmation email; no key is returned until the user confirms and completes the device-code flow                        |
-| `authenticate_account`        | Public     | Start the device-code consent flow for an existing account — returns a user_code and request_id; key is delivered via poll_authentication after user approval |
-| `check_account_status`        | Bearer key | Return account status — verification, plan, and pending actions                                                                                               |
-| `set_up_project`              | Bearer key | Create a new VAT project with a scheme and building details                                                                                                   |
-| `list_projects`               | Bearer key | List all projects in the authenticated user's organisation                                                                                                    |
-| `assess_project_eligibility`  | Bearer key | Run an HMRC Notice 708 eligibility check before uploading invoices                                                                                            |
-| `list_invoices`               | Bearer key | List invoice documents and their extraction status for a project                                                                                              |
-| `list_line_items`             | Bearer key | Retrieve paginated invoice line items for a project                                                                                                           |
-| `route_line_item`             | Bearer key | Classify and persist a VAT routing decision to a project                                                                                                      |
-| `answer_vat_complex_question` | Bearer key | Submit an answer to a pending complex-VAT question (ESM, supply-and-install, etc.)                                                                            |
-| `reclassify_companion_items`  | Bearer key | Re-route sibling items on an invoice after a complex-VAT answer                                                                                               |
-| `submit_invoice_data`         | Bearer key | Upload invoice image or document data for AI extraction and classification                                                                                    |
+| Tool                            | Auth       | Description                                                                                                                                                   |
+| ------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check_line_item`               | Public     | Classify a single invoice line against HMRC Notice 708 — stateless, no persistence                                                                            |
+| `create_account`                | Public     | Start account registration — sends a confirmation email; no key is returned until the user confirms and completes the device-code flow                        |
+| `authenticate_account`          | Public     | Start the device-code consent flow for an existing account — returns a user_code and request_id; key is delivered via poll_authentication after user approval |
+| `check_account_status`          | Bearer key | Return account status — verification, plan, and pending actions                                                                                               |
+| `set_up_project`                | Bearer key | Create a new VAT project with a scheme and building details                                                                                                   |
+| `list_projects`                 | Bearer key | List all projects in the authenticated user's organisation                                                                                                    |
+| `assess_project_eligibility`    | Bearer key | Run an HMRC Notice 708 eligibility check before uploading invoices                                                                                            |
+| `list_invoices`                 | Bearer key | List invoice documents and their extraction status for a project                                                                                              |
+| `get_invoice`                   | Bearer key | Retrieve an invoice's header, rows and repeated-line extraction review evidence (`projects:read`)                                                             |
+| `list_line_items`               | Bearer key | Retrieve paginated invoice line items for a project                                                                                                           |
+| `resolve_duplicate_line_review` | Bearer key | Record an explicitly user-confirmed keep/exclude/defer decision for repeated extracted rows (`line_items:write`); does not approve VAT                        |
+| `route_line_item`               | Bearer key | Classify and persist a VAT routing decision to a project                                                                                                      |
+| `answer_vat_complex_question`   | Bearer key | Submit an answer to a pending complex-VAT question (ESM, supply-and-install, etc.)                                                                            |
+| `reclassify_companion_items`    | Bearer key | Re-route sibling items on an invoice after a complex-VAT answer                                                                                               |
+| `submit_invoice_data`           | Bearer key | Upload invoice image or document data for AI extraction and classification                                                                                    |
 
 For full input/output schemas for every tool, see [mcp-tool-reference.md](../mcp-tool-reference.md).
 
@@ -75,7 +77,7 @@ A VATBuild API key grants access to tools within its granted scopes:
 
 - `projects:read` — read project data, line items, invoices, and eligibility
 - `projects:write` — create and update projects
-- `line_items:write` — route line items, answer VAT questions, re-classify companion items, and submit invoice data
+- `line_items:write` — route line items, resolve repeated-line extraction reviews, answer VAT questions, re-classify companion items, and submit invoice data
 - `jobs:read` — poll extraction job status via the REST API (`GET /api/v1/jobs/{jobId}`)
 - `invoices:write` — submit invoice data (`submit_invoice_data`) and lock/manage invoices via the REST API. Use this for upload-only keys that should not grant manual line-item override access.
 
@@ -194,18 +196,55 @@ curl -X POST https://vatbuild.com/mcp \
 
 ## Rate limits
 
-| Endpoint                                                                       | Limit                                                                                                                                  |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /mcp` — all tools, unauthenticated (by IP)                               | 200 requests/min                                                                                                                       |
-| `POST /mcp` — all tools, authenticated (per user — userId or API key)          | 60 requests/min                                                                                                                        |
-| `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items` | 10 requests/min per API key                                                                                                            |
-| `create_account`, `authenticate_account`                                       | 3 requests/hour per IP                                                                                                                 |
-| `check_line_item` — unauthenticated callers and `free`/`self_build` plan users | **5 calls per 24 hours** (per IP for anonymous; per API key for authenticated) — `full_monthly`, `full_annual`, and `pro` plans exempt |
-| `POST /oauth/token`                                                            | 60 requests/min per `client_id` (IP fallback for requests with no identity)                                                            |
-| `GET /oauth/authorize`                                                         | 30 requests/min per authenticated user (IP fallback for unauthenticated visits)                                                        |
-| `POST /oauth/register` (DCR)                                                   | 20 requests per 15 min per IP                                                                                                          |
+| Endpoint                                                                                                        | Limit                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /mcp` — all tools, unauthenticated (by IP)                                                                | 60 requests/min compute limit; also subject to a separate 200 requests/min IP abuse cap                                                |
+| `POST /mcp` — all tools, authenticated (per user — userId or API key)                                           | 60 requests/min                                                                                                                        |
+| `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `resolve_duplicate_line_review` | Shared 10 requests/min per API key, or per user for OAuth/session callers                                                              |
+| `create_account`, `authenticate_account`                                                                        | 3 requests/hour per IP                                                                                                                 |
+| `check_line_item` — unauthenticated callers and `free`/`self_build` plan users                                  | **5 calls per 24 hours** (per IP for anonymous; per API key for authenticated) — `full_monthly`, `full_annual`, and `pro` plans exempt |
+| `POST /oauth/token`                                                                                             | 60 requests/min per `client_id` (IP fallback for requests with no identity)                                                            |
+| `GET /oauth/authorize`                                                                                          | 30 requests/min per authenticated user (IP fallback for unauthenticated visits)                                                        |
+| `POST /oauth/register` (DCR)                                                                                    | 20 requests per 15 min per IP                                                                                                          |
 
 All 429 responses include a `Retry-After` header. When the daily cap is reached, the response body contains `{ ok: false, error: "daily_limit_reached", retryAfterSecs }`. See [mcp-tool-reference.md](../mcp-tool-reference.md#check_line_item-public-no-auth-required) for full detail.
+
+These are default limits. A repeated-line write that reaches the shared tool limit
+returns `{ ok: false, error: { code: "RATE_LIMITED", message: "Rate limit exceeded. Retry after …s." } }`
+inside the MCP result, rather than HTTP 429; wait for the interval in the message.
+`resolve_duplicate_line_review` is **non-billable**, including successful calls.
+Non-billable does not mean exempt from rate limits.
+
+## Invoice review: repeated rows versus VAT answers
+
+Read `get_invoice.data.duplicateLineReview` before resolving repeated rows. It
+contains group and row IDs, full descriptions, original/current amounts,
+current decisions and provisional versus printed totals. Show this evidence and
+check the original invoice with the user. Matching codes or prices alone do not
+prove duplicate billing.
+
+Call `resolve_duplicate_line_review` with `projectId`, `documentId`, `groupId`,
+`decision`, `selectedId` and `userConfirmed`. Use IDs from the refreshed invoice:
+
+- `keep_all`: keep separate billed charges; `selectedId: null`.
+- `keep_selected`: retain one row; `selectedId` is that row's `rowId`.
+- `review_later`: leave the group unresolved; `selectedId: null`.
+
+Every choice requires explicit user confirmation of that exact decision (and row
+where applicable) before sending `userConfirmed: true`. Refresh `get_invoice`
+after success. This resolves extraction data only, not VAT eligibility or approval.
+
+For `answer_vat_complex_question`, the live `tools/list` schema includes
+`ordinary_materials` for a separate confirmation that a line is ordinary building
+materials, not a disability adaptation, and `concrete_delivery` for a concrete/boom
+pump charge forming part of the same invoiced supply and delivery of concrete
+goods without laying or installation. Neither answer applies automatically to
+other rows. `ordinary_materials` is not the same as answering `false`/`"no"` to
+disability eligibility; an operator alone does not establish `concrete_delivery`.
+Use only an answer appropriate to the current question after explicit user
+confirmation. `get_invoice` does not return VAT question text or allowed answers;
+when the exact question is unavailable, use the VATBuild web app rather than
+guessing or probing write tools. See the [tool reference](../mcp-tool-reference.md#answer_vat_complex_question).
 
 ---
 

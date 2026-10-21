@@ -7,6 +7,36 @@ The API is versioned at `/api/v1/`. Breaking changes require a version bump to `
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- Public instructions for `resolve_duplicate_line_review`: authenticated callers
+  with `line_items:write` can record an explicitly user-confirmed decision to
+  keep all repeated extracted rows, retain one selected row or review later.
+  This is an extraction-data decision, not VAT eligibility or approval.
+- Documentation of `get_invoice.data.duplicateLineReview`, including group/row
+  IDs, original and current amounts, current decisions and provisional versus
+  printed totals. Assistants should show the evidence, obtain confirmation and
+  refresh the invoice before continuing VAT review.
+- Guidance for the `confirmedAnswer` choices `ordinary_materials` (a separate
+  ordinary-materials confirmation, not “No” to disability eligibility) and
+  `concrete_delivery` (a concrete/boom pump charge within the same invoiced supply
+  and delivery of concrete goods, without laying or installation). Confirm each
+  line's facts; do not infer or copy these answers to other rows.
+
+### Clarified
+
+- The repeated-line tool is non-billable even on success, but shares the default
+  10 requests/minute write limit per API key (per user for OAuth/session callers).
+  General MCP request limits still apply. A tool-level `RATE_LIMITED` result
+  supplies the retry interval in its message.
+- These entries document existing capabilities; they do not announce a
+  production deployment, a release date or any API, entitlement or billing-policy
+  change. Exact VAT questions unavailable through MCP still require web review.
+
+---
+
 ## [1.1.1] — 2026-09-03
 
 ### Changed

@@ -7,6 +7,40 @@ do not reconstruct VAT rules from invoice wording, question identifiers or this 
 
 **Endpoint:** `POST /mcp`
 
+## `resolve_duplicate_line_review`
+
+Requires authentication and `line_items:write`. Use `get_invoice` to obtain
+`duplicateLineReview`: repeated-row group and row IDs, full descriptions, original
+amounts, current decisions and provisional versus printed invoice totals.
+This is an extraction-data question, not a VAT eligibility question.
+
+Show the evidence and ask the user before every decision. Never infer duplicate
+billing from equal codes or amounts. The choices are `keep_all` (separate billed
+charges), `keep_selected` (retain one specified row), and `review_later` (unresolved).
+Send `userConfirmed: true` only after explicit confirmation of that exact choice;
+set `selectedId` to the retained row ID for `keep_selected`, otherwise `null`.
+Discover the full strict contract through the live `tools/list` input schema.
+
+All six fields are required: `projectId` and `documentId` (UUIDs), `groupId`
+(from `get_invoice`), `decision`, nullable `selectedId` (a row UUID), and
+`userConfirmed`. For example, after the user confirms that every row in a group
+is a separate billed charge, send `decision: "keep_all"`, `selectedId: null` and
+`userConfirmed: true` with that group's project, document and group IDs.
+Do not send these extraction decisions as `confirmedAnswer` to a VAT tool.
+
+Repeated identical decisions are safe to retry. A stale group or a row from another
+invoice is rejected. Refresh `get_invoice` after success to see current rows,
+validation and totals. This operation does not approve VAT or answer VAT questions;
+continue ordinary VAT review for retained rows.
+
+The success envelope is `{ ok: true, data: { documentId, groupId, decision,
+selectedId, updatedRowIds, vatApprovalGranted: false, nextStep } }`.
+Missing consent returns `CONFIRMATION_REQUIRED`; inconsistent decision/row input
+returns `INVALID_INPUT`; stale review evidence can return `REVIEW_CONFLICT`.
+Refresh and ask again rather than silently choosing a replacement row.
+Calls are non-billable, including success, but consume the shared write rate
+limit described below.
+
 ## Connection and discovery
 
 Configure your MCP host with the VATBuild `/mcp` endpoint. Complete `initialize`,
@@ -63,7 +97,7 @@ verify the account after connection or switching accounts.
 | Any authenticated key                  | `check_account_status`                                                                                                                 |
 | `projects:read`                        | `list_projects`, `list_line_items`, `list_invoices`, `get_invoice`, `assess_project_eligibility`, `generate_report`, `list_plan_items` |
 | `projects:write`                       | `set_up_project`, `suggest_plan_items`, `confirm_plan_item`, `update_plan_item`, `remove_plan_item`                                    |
-| `line_items:write`                     | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`                                                         |
+| `line_items:write`                     | `route_line_item`, `answer_vat_complex_question`, `reclassify_companion_items`, `resolve_duplicate_line_review`                        |
 | `invoices:write` or `line_items:write` | `submit_invoice_data`                                                                                                                  |
 
 `jobs:read` is for REST job polling, not an MCP tool requirement. On
@@ -71,11 +105,15 @@ verify the account after connection or switching accounts.
 
 ## Limits
 
-Requests are capped at **60 requests per minute** per IP for anonymous callers or
-per API key for authenticated callers. Write tools (`route_line_item`,
-`answer_vat_complex_question`, `reclassify_companion_items`, `submit_invoice_data`)
-have an additional limit of **10 requests per minute**. HTTP 429 responses include
-`Retry-After`; tool-level rate-limit errors also require waiting before retrying.
+Default requests are capped at **60 requests per minute** per IP for anonymous
+callers, per API key for API-key callers, or per user for OAuth/session callers.
+Anonymous callers also face a separate 200 requests/minute IP abuse cap.
+Write tools (`route_line_item`, `answer_vat_complex_question`,
+`reclassify_companion_items`, `resolve_duplicate_line_review`) share an
+additional limit of **10 requests per minute**, per API key or per user for OAuth/session
+callers. HTTP 429 responses include `Retry-After`. The repeated-line tool instead
+returns an MCP `{ ok: false, error: { code: "RATE_LIMITED", message } }` envelope
+when its shared write limit is reached; wait for the retry interval in the message.
 
 `check_line_item` is limited to **5 calls per 24 hours** for anonymous, free and
 `self_build` callers. `full_monthly`, `full_annual` and `pro` subscribers are exempt
@@ -229,6 +267,25 @@ processing completion is not validation or review approval.
 The `data.document.validationDiagnostic` field has the same codes, messages and
 null rules as the field on each `list_invoices` item described above.
 
+`data.duplicateLineReview` is extraction evidence, not a VAT question. It is
+present even when there are no repeated groups (`groups: []`):
+
+| Field                                            | Meaning                                                                                                                                                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reviewKind`, `requiresExplicitUserConfirmation` | `"extraction_data"` and `true`                                                                                                                                                                               |
+| `totals`                                         | `provisional` is true while any group is pending; `net`, `vat`, `gross` are current amounts; `printedGross` is the printed total or `null`                                                                   |
+| `groups[]`                                       | `groupId`, `documentId`, `question`, `allowedDecisions`, `currentDecision`, `selectedId`, `rows`                                                                                                             |
+| `groups[].rows[]`                                | `rowId`, `extractedRow`, full `description`, `status` (`pending`, `kept`, `excluded`), `original` amounts (`netAmount`, `vatCharged`, `vatRate`, nullable) and `current` amounts (`netAmount`, `vatCharged`) |
+
+Amounts are decimal strings. The group's extraction `question` and
+`allowedDecisions` do not supply a VAT eligibility question or its allowed answers.
+`currentDecision` is `review_later`, `keep_all` or `keep_selected`; `selectedId`
+identifies the retained row only for `keep_selected`, otherwise it is null.
+Held line items also include `duplicateLineReview` guidance with `groupId`,
+`status`, `documentId` and `nextStep`. Resolve the extraction review with explicit
+confirmation before attempting VAT writes; `REPEATED_LINE_REVIEW_REQUIRED` means
+refresh this invoice and follow that review, not try a VAT answer.
+
 ## `list_line_items`
 
 Authenticated; `projects:read`. Retrieves stored line-item summaries and review
@@ -253,6 +310,20 @@ Use the live `tools/list` input schema for IDs, `confirmedAnswer` and
 `answerSource`. Schema membership alone does not establish that an answer is
 appropriate to the current item. Obtain explicit user confirmation of the exact
 question and value first; otherwise use web review.
+
+Two additional `confirmedAnswer` strings require distinct confirmations:
+
+- `ordinary_materials`: for a disability-adaptation question, the claimant
+  separately confirms “This is ordinary building materials, not a disability
+  adaptation.” It is not an alias for `false` or `"no"` to disability eligibility.
+- `concrete_delivery`: for a concrete/boom pump line, the claimant confirms that
+  this charge forms part of the same invoiced supply and delivery of concrete
+  goods, with no laying or installation. Do not infer this from an operator,
+  supplier name or concrete elsewhere on the invoice, or use it for other plant.
+
+Apply each answer only to the confirmed line. Neither answers repeated-row
+extraction review, confirms other rows or guarantees a VAT outcome. The schema's
+overall answer enum is not a list of valid choices for every current question.
 
 `null` clears an answer back to pending; do not reset without user approval.
 `claimant_attestation` (the default provenance) means direct claimant or
