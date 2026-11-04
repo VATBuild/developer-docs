@@ -20,7 +20,7 @@ VATBuild exposes a REST API and an MCP (Model Context Protocol) server so that A
 | Path                                                       | Description                               |
 | ---------------------------------------------------------- | ----------------------------------------- |
 | [REST — `POST /api/v1/check-line-item`](#rest-quick-start) | Classify a line item with no auth         |
-| [MCP — Claude Desktop config](mcp/README.md)               | Add VATBuild to your Claude MCP client    |
+| [MCP — browser OAuth setup](mcp/README.md)                 | Connect a supported AI assistant          |
 | [curl examples](examples/curl/examples.sh)                 | Shell one-liners for every major endpoint |
 
 ### REST quick-start
@@ -48,7 +48,7 @@ Response:
 {
   "ok": true,
   "data": {
-    "outcome": { "claimRoute": "zero_at_source", ... },
+    "outcome": { "claimRoute": "zero_at_source" },
     "reclaimAmount": "0.00",
     "firedRuleId": "rule_4a7f3c8e2b916d05",
     "rule": {
@@ -62,15 +62,15 @@ Response:
 
 ### MCP quick-start
 
-See [mcp/README.md](mcp/README.md) for Claude Desktop configuration.
+See [mcp/README.md](mcp/README.md) for browser OAuth setup and all 26 tools, including saved project evidence. Check [provider readiness](mcp-provider-readiness.md) for account restrictions and directory requirements; a custom connection is not a public listing.
 
 ## Integration paths
 
-| Integration                           | Auth           | Best for                                  |
-| ------------------------------------- | -------------- | ----------------------------------------- |
-| `POST /api/v1/check-line-item`        | None           | Stateless classification, batch pipelines |
-| `POST /mcp`                           | Bearer API key | AI agents (Claude, ChatGPT, Copilot)      |
-| `POST /api/v1/projects` + `/invoices` | Bearer API key | Full project automation                   |
+| Integration                           | Auth                                      | Best for                                  |
+| ------------------------------------- | ----------------------------------------- | ----------------------------------------- |
+| `POST /api/v1/check-line-item`        | None                                      | Stateless classification, batch pipelines |
+| `POST /mcp`                           | OAuth or scoped API key for private tools | AI assistants with remote MCP support     |
+| `POST /api/v1/projects` + `/invoices` | Bearer API key                            | Full project automation                   |
 
 ## Files in this repository
 
@@ -87,11 +87,11 @@ See [mcp/README.md](mcp/README.md) for Claude Desktop configuration.
 | [examples/python/invoice_check.py](examples/python/invoice_check.py)     | Batch classification with summary table                                                                    |
 | [examples/javascript/README.md](examples/javascript/README.md)           | JavaScript examples guide                                                                                  |
 | [examples/javascript/basic_query.js](examples/javascript/basic_query.js) | Single line-item classification (Node.js)                                                                  |
-| [claude-integration.md](claude-integration.md)                           | Full Claude Desktop / Cursor / Zed integration guide — config, agent workflow, OAuth/PKCE                  |
-| [chatgpt-integration.md](chatgpt-integration.md)                         | Full ChatGPT desktop / in-browser / Custom GPT Actions integration guide                                   |
-| [gemini-integration.md](gemini-integration.md)                           | Full Gemini CLI / AI Studio / Vertex AI Agent Builder integration guide                                    |
-| [copilot-integration.md](copilot-integration.md)                         | Full GitHub Copilot Chat / Copilot Studio / M365 extensibility integration guide                           |
-| [mcp/claude-config.json](mcp/claude-config.json)                         | Claude Desktop MCP configuration                                                                           |
+| [claude-integration.md](claude-integration.md)                           | Browser OAuth, evidence and Claude connector-directory requirements                                        |
+| [chatgpt-integration.md](chatgpt-integration.md)                         | ChatGPT custom MCP connections and public distribution                                                     |
+| [gemini-integration.md](gemini-integration.md)                           | Gemini Apps restrictions and separate Gemini CLI configuration                                             |
+| [copilot-integration.md](copilot-integration.md)                         | Microsoft 365, Copilot Studio and GitHub Copilot distinctions                                              |
+| [mcp/claude-config.json](mcp/claude-config.json)                         | Advanced developer configuration reference; check the actual host schema                                   |
 | [mcp/README.md](mcp/README.md)                                           | MCP setup guide                                                                                            |
 | [CHANGELOG.md](CHANGELOG.md)                                             | API changelog (Keep a Changelog format)                                                                    |
 
@@ -99,7 +99,9 @@ See [mcp/README.md](mcp/README.md) for Claude Desktop configuration.
 
 **Public endpoints** (`POST /api/v1/check-line-item`, `GET /api/v1/reference/routes`) require no authentication.
 
-**Authenticated endpoints** require a Bearer API key:
+**Private MCP tools** support OAuth sign-in with scoped Bearer tokens. Discovery and five public tool handlers do not authorise private project access. See the [MCP inventory](mcp/README.md#all-tools).
+
+**API-key integrations** send:
 
 ```
 Authorization: Bearer vb_live_<64 hex characters>

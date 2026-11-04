@@ -1,5 +1,11 @@
 # Using VATBuild MCP
 
+## Project licences
+
+Connecting through MCP does not unlock paid project features. Check the `moduleAccess` flags from `list_projects`. Planning covers work packages and project evidence; Invoice + Spend covers invoice operations. `generate_report` requires HMRC Claim for 431NB/431C, Input Tax for developer/contractor routes, or Invoice + Spend for non-claim self-build routes, matching the app.
+
+If a tool returns `MODULE_LOCKED`, explain the named module and ask the user to open that project in VATBuild to purchase it. An Advisor subscription includes Planning only; existing individual purchases and legacy licences are recognised by the same app policy. Do not tell every locked user to buy a full subscription. Financial summary fields that are locked are `null`, not zero. Basic project discovery/setup/assessment and the existing standalone VAT-check allowance remain available.
+
 Use VATBuild to assess verified project and invoice facts, then help the user
 act on the returned results. The [MCP Tool Reference](/docs/public/mcp-tool-reference)
 is the operational source for tool contracts, authentication, limits and errors.
