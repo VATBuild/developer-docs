@@ -66,16 +66,9 @@ info:
 
     ### Obtaining a Bearer API key
 
-    Keys can be obtained in three ways:
-
-    1. **MCP device-code flow (AI agents):** Call the `authenticate_account` MCP tool → receive
-       a `request_id` → poll `poll_authentication` every 3–5 s → when the user clicks the magic
-       link, the response contains `{ status: "ready", key_retrieval_url }` → the user opens
-       that URL in their browser to retrieve the API key, then uses it as the Bearer token.
-       Keys created this way carry all scopes.
-    2. **Account creation:** Call the `create_account` MCP tool → the `apiKey` field in the
-       response is immediately usable.
-    3. **Web app:** Copy from **Account → API Keys** in the VATBuild web app.
+    Create and manage API keys in **Account → API Keys** in the VATBuild web app, then send the
+    key in the `Authorization: Bearer vb_live_<64hex>` header. For MCP hosts that support OAuth,
+    prefer the browser OAuth 2.1 / PKCE flow instead of a static API key.
 
     ## Scopes
 

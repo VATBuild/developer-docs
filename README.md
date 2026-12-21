@@ -62,7 +62,7 @@ Response:
 
 ### MCP quick-start
 
-See [mcp/README.md](mcp/README.md) for browser OAuth setup and all 26 tools, including saved project evidence. Check [provider readiness](mcp-provider-readiness.md) for account restrictions and directory requirements; a custom connection is not a public listing.
+See [mcp/README.md](mcp/README.md) for browser OAuth setup and all 24 customer-facing tools, including saved project evidence. Check [provider readiness](mcp-provider-readiness.md) for account restrictions and directory requirements; a custom connection is not a public listing.
 
 ## Integration paths
 

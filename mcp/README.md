@@ -43,9 +43,6 @@ Use `list_projects` to select the correct project, then:
 3. `read_project_evidence`: pass the exact source ID and version from discovery/search; follow `nextOffset` for more text.
 4. `read_project_evidence_page`: inspect one supported PDF page or image where the host supports MCP image results.
 5. `read_project_evidence_workbook`: inspect one stored Excel (`.xlsx`) supporting document as a worksheet catalogue or bounded row-grouped cells with exact raw formulas and unverified cached values.
-6. `stage_vat_opportunities_report_draft`: restricted to active platform admins on consented serviced-delivery projects; stages a Markdown report draft for human diff/PDF review and publishing in VATBuild (`/admin/serviced-reports`) without modifying the client's live report.
-7. `list_serviced_project_work_packages`: restricted to active platform admins on consented serviced-delivery projects; lists the project's current Project Planning work packages and available route library.
-8. `update_serviced_project_work_packages`: restricted to active platform admins (`projects:write`) on consented serviced-delivery projects; directly adds, updates, or removes Project Planning work packages for inclusion in the VAT Opportunities Report.
 
 These five tools are read-only and non-billable under VATBuild's MCP tool billing policy. They do not run a new VAT assessment, regenerate a report, create billing entitlements or modify documents. Your assistant provider may apply its own charges.
 
@@ -57,40 +54,34 @@ PDF/image reads are bounded: 12 MiB original; requested PDF page 1–200; output
 
 ## All tools
 
-This inventory matches the 30 tools implemented in this environment. **OAuth** below also permits an appropriately scoped API key. Registration does not mean permission to execute; scopes, project access, module access, rate limits and billing still apply.
+This inventory matches the 24 tools implemented in this environment. **OAuth** below also permits an appropriately scoped API key. Registration does not mean permission to execute; scopes, project access, module access, rate limits and billing still apply.
 
-| Tool                                    | Access                            | Purpose                                                                                |
-| --------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------- |
-| `check_line_item`                       | Public                            | Classify a supplied line without saving it                                             |
-| `create_account`                        | Public                            | Start email-confirmed registration                                                     |
-| `authenticate_account`                  | Public                            | Start user-approved device-code access                                                 |
-| `poll_authentication`                   | Public                            | Poll consent; return a browser key-retrieval link, not a key                           |
-| `check_account_status`                  | Public handler                    | Without sign-in, returns registration guidance; account details require authentication |
-| `list_projects`                         | OAuth                             | List accessible organisation projects                                                  |
-| `set_up_project`                        | OAuth                             | Create a project                                                                       |
-| `assess_project_eligibility`            | OAuth                             | Run an AI eligibility check; billable on success, not an evidence read                 |
-| `list_invoices`                         | OAuth                             | List invoice records                                                                   |
-| `get_invoice`                           | OAuth                             | Read invoice details and extraction-review evidence                                    |
-| `list_line_items`                       | OAuth                             | Read paginated invoice lines                                                           |
-| `route_line_item`                       | OAuth                             | Persist a line-routing decision                                                        |
-| `answer_vat_complex_question`           | OAuth                             | Record a verified answer to a pending VAT question                                     |
-| `reclassify_companion_items`            | OAuth                             | Reclassify related invoice lines                                                       |
-| `resolve_duplicate_line_review`         | OAuth                             | Record an explicit keep/exclude/defer repeated-line decision                           |
-| `submit_invoice_data`                   | OAuth                             | Submit invoice data for extraction/classification                                      |
-| `generate_report`                       | OAuth                             | Return an invoice claim/correction schedule, not the saved Opportunities Report        |
-| `list_plan_items`                       | OAuth                             | Read project planning items                                                            |
-| `suggest_plan_items`                    | OAuth                             | Generate suggestions; may incur usage                                                  |
-| `confirm_plan_item`                     | OAuth                             | Confirm a planning item                                                                |
-| `update_plan_item`                      | OAuth                             | Update a planning item                                                                 |
-| `remove_plan_item`                      | OAuth                             | Permanently delete a planning item; explicit user approval required                    |
-| `list_project_evidence`                 | OAuth + Planning                  | Discover versioned project evidence                                                    |
-| `search_project_evidence`               | OAuth + Planning                  | Search retained evidence text                                                          |
-| `read_project_evidence`                 | OAuth + Planning                  | Read version-bound text chunks                                                         |
-| `read_project_evidence_page`            | OAuth + Planning                  | Return one supported original page as an image                                         |
-| `read_project_evidence_workbook`        | OAuth + Planning                  | Inspect structured Excel (.xlsx) worksheets, rows, formulas and cached values          |
-| `stage_vat_opportunities_report_draft`  | Admin + Serviced Delivery + write | Stage an optimised VAT Opportunities Report draft for Admin diff/PDF review in app     |
-| `list_serviced_project_work_packages`   | Admin + Serviced Delivery         | List a consented project's work packages and available standard route library          |
-| `update_serviced_project_work_packages` | Admin + Serviced Delivery + write | Directly add, update, or remove Project Planning work packages                         |
+| Tool                             | Access           | Purpose                                                                                |
+| -------------------------------- | ---------------- | -------------------------------------------------------------------------------------- |
+| `check_line_item`                | Public           | Classify a supplied line without saving it                                             |
+| `check_account_status`           | Public handler   | Without sign-in, returns registration guidance; account details require authentication |
+| `list_projects`                  | OAuth            | List accessible organisation projects                                                  |
+| `set_up_project`                 | OAuth            | Create a project                                                                       |
+| `assess_project_eligibility`     | OAuth            | Run an AI eligibility check; billable on success, not an evidence read                 |
+| `list_invoices`                  | OAuth            | List invoice records                                                                   |
+| `get_invoice`                    | OAuth            | Read invoice details and extraction-review evidence                                    |
+| `list_line_items`                | OAuth            | Read paginated invoice lines                                                           |
+| `route_line_item`                | OAuth            | Persist a line-routing decision                                                        |
+| `answer_vat_complex_question`    | OAuth            | Record a verified answer to a pending VAT question                                     |
+| `reclassify_companion_items`     | OAuth            | Reclassify related invoice lines                                                       |
+| `resolve_duplicate_line_review`  | OAuth            | Record an explicit keep/exclude/defer repeated-line decision                           |
+| `submit_invoice_data`            | OAuth            | Submit invoice data for extraction/classification                                      |
+| `generate_report`                | OAuth            | Return an invoice claim/correction schedule, not the saved Opportunities Report        |
+| `list_plan_items`                | OAuth            | Read project planning items                                                            |
+| `suggest_plan_items`             | OAuth            | Generate suggestions; may incur usage                                                  |
+| `confirm_plan_item`              | OAuth            | Confirm a planning item                                                                |
+| `update_plan_item`               | OAuth            | Update a planning item                                                                 |
+| `remove_plan_item`               | OAuth            | Permanently delete a planning item; explicit user approval required                    |
+| `list_project_evidence`          | OAuth + Planning | Discover versioned project evidence                                                    |
+| `search_project_evidence`        | OAuth + Planning | Search retained evidence text                                                          |
+| `read_project_evidence`          | OAuth + Planning | Read version-bound text chunks                                                         |
+| `read_project_evidence_page`     | OAuth + Planning | Return one supported original page as an image                                         |
+| `read_project_evidence_workbook` | OAuth + Planning | Inspect structured Excel (.xlsx) worksheets, rows, formulas and cached values          |
 
 Use the live `tools/list` input schemas, not guessed fields or an old copied example. See the [tool reference](../mcp-tool-reference.md) for scopes, errors, limits and safety guidance, and the [agent workflow](../agent-workflow-guide.md) for existing invoice workflows.
 
@@ -108,16 +99,7 @@ Tool annotations distinguish read-only, mutating and destructive operations. Obt
 
 ### API key
 
-In VATBuild, open **Settings → API Keys**, create a minimally scoped key and store it in your client's secure credential configuration. Send `Authorization: Bearer <key>`; never put it in a URL or chat. This is for clients with supported API-key configuration, not a universal Claude Desktop JSON recipe. The [example JSON](claude-config.json) is a developer reference only; check your actual client's configuration schema.
-
-### Device-code fallback
-
-For clients that cannot complete OAuth:
-
-1. `create_account` starts email-confirmed registration if needed.
-2. `authenticate_account` returns a user code and request ID for email-approved access.
-3. `poll_authentication` returns status and, after approval, a browser-only `key_retrieval_url`.
-4. The user retrieves the key in their browser and configures a compatible client securely.
+In VATBuild, open **Account → API Keys**, create a minimally scoped key and store it in your client's secure credential configuration. Send `Authorization: Bearer <key>`; never put it in a URL or chat. This is for clients with supported API-key configuration, not a universal Claude Desktop JSON recipe. The [example JSON](claude-config.json) is a developer reference only; check your actual client's configuration schema.
 
 The assistant must not retrieve, repeat or store that key. OAuth remains the primary consumer connection flow.
 

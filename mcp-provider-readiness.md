@@ -21,7 +21,7 @@ Claude and ChatGPT custom connection availability depends on current plans and o
 
 ## Available interface
 
-There are 26 registered tools; see the [complete inventory](mcp/README.md#all-tools). Five public handlers support a public classification tool and account/bootstrap/status flows. A public status handler does not expose private account details anonymously. All project-evidence calls require authentication, `projects:read`, project access and existing Planning entitlement.
+There are 24 customer-facing tools; see the [complete inventory](mcp/README.md#all-tools). Two public handlers (`check_line_item` and `check_account_status`) support public classification and connection diagnostics without exposing private account details anonymously. All project-evidence calls require authentication, `projects:read`, project access and existing Planning entitlement.
 
 The evidence tools read saved facts and documents, including the saved VAT Opportunities Report. `generate_report` instead builds an invoice claim/correction schedule. Neither name should be used to imply the other operation.
 

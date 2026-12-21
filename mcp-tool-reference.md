@@ -109,8 +109,8 @@ No OCR, AI analysis, VAT assessment or persistent extraction writes are performe
 ## `read_project_evidence_workbook`
 
 Inspect one stored Excel (`.xlsx`) supporting document as structured worksheets
-and bounded row-grouped cells. Same authentication, project scope, Planning
-entitlement and serviced-delivery audit controls as discovery.
+and bounded row-grouped cells. Same authentication, project scope, and Planning
+entitlement controls as discovery.
 
 Omit `sheet` to return the workbook's worksheet catalogue (names, populated row
 and cell counts, formula counts, column/row bounds and warnings). Pass `sheet`
@@ -132,65 +132,6 @@ Discover the full input contract through the live `tools/list` input schema.
 | endRow    | number | No       | 1-based inclusive last Excel row to include (requires `sheet`)          |
 | offset    | number | No       | 0-based populated-row offset within the selected sheet/range; default 0 |
 | limit     | number | No       | Maximum populated rows per page (1–200; default 50)                     |
-
-## `stage_vat_opportunities_report_draft`
-
-Stage an optimised VAT Opportunities Report Markdown draft for Admin review on a
-client project with active VATBuild serviced-delivery consent. Never modifies the
-client's live report directly: an active platform admin must inspect the diff and
-PDF preview in VATBuild (`/admin/serviced-reports`) and explicitly publish.
-Requires active platform admin role, `projects:write` scope, serviced-delivery
-consent, client Planning entitlement, and the exact `expectedVersion` fingerprint
-from `read_project_evidence` (`sourceId: "vat-report"`). Write-rate-limited and audited.
-
-Discover the full input contract through the live `tools/list` input schema.
-
-### Inputs
-
-| Field           | Type   | Required | Description                                                                  |
-| --------------- | ------ | -------- | ---------------------------------------------------------------------------- |
-| projectId       | string | Yes      | Project UUID                                                                 |
-| expectedVersion | string | Yes      | Exact 64-char hex version of `vat-report` from `read_project_evidence`       |
-| reportMarkdown  | string | Yes      | Updated VAT Opportunities Report Markdown (max 512 KiB; no raw HTML/scripts) |
-| changeNote      | string | No       | Optional short summary of the changes for the Admin reviewer (max 500 chars) |
-
-## `list_serviced_project_work_packages`
-
-Active platform admins only, for consented serviced-delivery projects with Planning
-entitlement. Lists the project's current Project Planning work packages together with
-the available standard work packages for the project's VAT route so an assistant
-reviewing project documents can identify relevant work packages. Read-only and audited.
-
-Discover the full input contract through the live `tools/list` input schema.
-
-### Inputs
-
-| Field          | Type    | Required | Description                                                             |
-| -------------- | ------- | -------- | ----------------------------------------------------------------------- |
-| projectId      | string  | Yes      | Project UUID                                                            |
-| category       | string  | No       | Optional case-insensitive category heading filter for the route library |
-| query          | string  | No       | Optional search across work package name, scope, and VAT note           |
-| includeLibrary | boolean | No       | Include available standard work packages for the route (default `true`) |
-
-## `update_serviced_project_work_packages`
-
-Active platform admins only (with `projects:write` scope), for consented
-serviced-delivery projects with Planning entitlement. Directly adds, updates, or
-removes Project Planning work packages (no separate approval queue) so selected
-packages appear immediately in Project Planning and are included in the VAT
-Opportunities Report. Write-rate-limited and audited.
-
-Discover the full input contract through the live `tools/list` input schema.
-
-### Inputs
-
-| Field      | Type   | Required | Description                                                                            |
-| ---------- | ------ | -------- | -------------------------------------------------------------------------------------- |
-| projectId  | string | Yes      | Project UUID                                                                           |
-| add        | array  | No       | Work packages to add by `libraryUid` (with optional `name` and `notes`)                |
-| update     | array  | No       | Existing work packages to update by `itemId` (`name`, `notes`, `sortOrder`, `confirm`) |
-| remove     | array  | No       | Existing work package `itemId` UUIDs to remove                                         |
-| changeNote | string | No       | Optional short internal note explaining the update (max 500 chars)                     |
 
 Supported originals: standard unencrypted `.xlsx` workbooks only. Limits: 12 MiB
 original, up to 50 worksheets, 100,000 populated cells, 200 rows per page, bounded
@@ -254,17 +195,16 @@ validation rejects extra fields rather than ignoring them.
 
 Client-specific setup instructions:
 [Claude](claude-integration.md), [ChatGPT](chatgpt-integration.md),
-[Gemini](gemini-integration.md). These guides cover supported host configuration
+[Copilot](copilot-integration.md), [Gemini](gemini-integration.md). These guides cover supported host configuration
 and OAuth/PKCE. Capabilities differ by host; use the setup appropriate to yours.
 
 ## Authentication
 
-Initialization and public tools do not require credentials. Public tools are
-`check_line_item`, `create_account`, `authenticate_account` and `poll_authentication`.
-Project and account tools require authentication. A gated call without credentials
-returns a `registration_required` payload. Invalid, expired or revoked Bearer
-credentials receive HTTP 401 with `WWW-Authenticate` and resource metadata for
-OAuth discovery.
+Initialization and public tools do not require credentials. The public classification
+tool is `check_line_item`. Project and account tools require authentication. A gated
+call without credentials returns a `registration_required` payload. Invalid, expired or
+revoked Bearer credentials receive HTTP 401 with `WWW-Authenticate` and resource
+metadata for OAuth discovery.
 
 `check_account_status` is also callable without credentials for connection
 diagnostics, but returns an unauthenticated error rather than account data.
@@ -278,14 +218,8 @@ secure connection configuration. API keys do not expire automatically but can be
 revoked. Never pass credentials as tool arguments or display keys in chat.
 The user can manage keys in **Account → API Keys** in the web app.
 
-For device-code access, call `authenticate_account`, show the returned `user_code`,
-and ask the user to approve the matching email request. Follow `poll_hint` and poll
-`poll_authentication` every 3–5 seconds. On `ready`, give the user the one-time
-`key_retrieval_url` to open in their browser, not a key in chat. The request expires
-after 15 minutes; the retrieval link expires after one use or 10 minutes.
-Stop on `denied`. Standard hosts using static headers need the user to update
-their configuration, fully quit and relaunch. Call `check_account_status` to
-verify the account after connection or switching accounts.
+Call `check_account_status` to verify the active account after connecting or switching
+accounts.
 
 ### Scopes
 
@@ -421,20 +355,8 @@ IDs, `journeyStage`, `profileConfirmed`, readiness and `vatActions` instead of
 re-deriving stages. Keep `hmrcReclaim` and `supplierCorrections` separate;
 `eligibleReclaim` is a combined amount, not an HMRC submission total.
 
-Active platform admins additionally discover owner-enabled **VATBuild serviced
-delivery** projects, marked `accessType: "serviced_delivery"`. Optional `query`
-matches name/address; `limit` (default 25, max 50) and `cursor` bound only these
-extra client entries. Follow `nextCursor`; own-organisation rows can repeat.
-For example, `list_projects({ "query": "Hollow Glade", "limit": 10 })` finds
-projects by name or site address (case-insensitive literal substring). Keep the
-same query and filters when following `nextCursor`.
-Serviced entries include `scheme` and `vatActions`, computed using the same
-saved checklist, profile and uploaded-document categories as own projects.
-`outstandingActionsOnly` applies to these entries too. They also include
-`ownerDisplayName` and `ownerAccountId` to identify the client organisation's
-owner; the account ID is a VATBuild user ID, not an email address. Both are null
-if there is no owner; where multiple owners exist, the first membership by ID
-is used consistently with the client licence lookup.
+Optional `query` matches project name or site address (case-insensitive literal
+substring), for example `list_projects({ "query": "Hollow Glade" })`.
 Client financial totals, readiness and invoice counts remain null. This grants
 only the four project-evidence tools, subject to the client's Planning access,
 not invoice access, assessment, editing or report generation. Owners control this
@@ -582,41 +504,6 @@ Read summary, HMRC readiness, supplier corrections and readiness blockers;
 do not equate combined savings with an HMRC claim. Pending items must be reviewed
 before presenting confirmed totals. Final forms and schedules are downloaded
 from the VATBuild web app by the user.
-
-## `create_account`
-
-Public. Starts email-confirmed account creation with user consent.
-Use the live `tools/list` input schema.
-
-### Outputs
-
-Returns `status: "verification_email_sent"`, `verified: false`, `message` and
-`nextStep`. No account or key is created until confirmation. Ask the user to
-check their email; use authentication after confirmation, not a key extracted
-from this acknowledgement.
-
-## `authenticate_account`
-
-Public. Starts the device-code consent flow when the host is not already using
-OAuth. Use the live `tools/list` input schema.
-
-### Outputs
-
-Returns `user_code`, `request_id` and `poll_hint`. Show the code to the user and
-follow the polling guidance. Rate-limit responses may include
-`retryAfterSeconds`; stop and wait.
-
-## `poll_authentication`
-
-Public. Polls a previously requested consent flow.
-Use the live `tools/list` input schema.
-
-### Outputs
-
-Returns `status`: `pending`, `ready`, `denied` or `expired`. On `ready`,
-`key_retrieval_url` is a one-time browser link for the user. Stop polling on a
-terminal status; repeated polls after consumption return expired. Never display
-credentials in chat. See Authentication for expiry and host reconnection.
 
 ## `check_account_status`
 
