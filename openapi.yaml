@@ -308,11 +308,15 @@ components:
             - `installation_service` — installation of a specific product type (e.g. ESM)
             - `professional_services` — design, surveying, PM, or similar professional fees
 
-            **Accepted aliases** (mapped to the nearest canonical class):
-            - `materials_only` → same as `materials`
-            - `goods` → same as `materials`
-            - `service` → same as `labour`
-            - `install` → same as `installation_service`
+            **Accepted aliases** (case-insensitive; spaces and hyphens count as underscores):
+            - `materials_only`, `goods`, `goods_only`, `supply_only` → `materials`
+            - `labor`, `labor_only`, `labour_only` → `labour`
+            - `install`, `installation` → `installation_service`
+            - `supply_and_fit` → `supply_and_install`
+            - `professional`, `professional_service` → `professional_services`
+
+            Use `professional_services` for architect, QS, surveyor, PM and similar fees.
+            Generic `service` is ambiguous and classified from the line text. Unrecognised values fall back to line-text classification.
           example: materials
         identifierName:
           type: [string, "null"]

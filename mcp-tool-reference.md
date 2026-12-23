@@ -334,6 +334,7 @@ Use the live `tools/list` input schema for `context`, `item` and optional verbos
 `context.claimantRoute` is required and cannot be null. Supply actual invoice
 net and VAT **amounts** as decimal strings, not a VAT percentage in `vatCharged`.
 Use schema-supported supply/context values; do not invent classification hints.
+`item.supplyType` accepts case-insensitive aliases (`materials_only`/`goods`/`goods_only`/`supply_only` → `materials`, `labor`/`labor_only`/`labour_only` → `labour`, `install`/`installation` → `installation_service`, `supply_and_fit` → `supply_and_install`, `professional`/`professional_service` → `professional_services`). Use `professional_services` for architect, QS, surveyor, PM and similar fees; generic `service` is ambiguous and classified from the line text.
 
 The returned result includes outcome and amount information, an opaque rule ID
 and explanation. It may include warnings, question information or supplier

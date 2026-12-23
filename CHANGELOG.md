@@ -25,6 +25,10 @@ The API is versioned at `/api/v1/`. Breaking changes require a version bump to `
   and delivery of concrete goods, without laying or installation). Confirm each
   line's facts; do not infer or copy these answers to other rows.
 
+### Changed
+
+- Consolidated `supplyType` alias normalisation (`materials_only`/`goods`/`goods_only`/`supply_only` → `materials`, `labor`/`labor_only`/`labour_only` → `labour`, `install`/`installation` → `installation_service`, `supply_and_fit` → `supply_and_install`, `professional`/`professional_service` → `professional_services`; case-insensitive, spaces/hyphens treated as underscores). Generic `service` is no longer documented as equivalent to `labour` and is classified from line text; use `professional_services` for architect, QS, surveyor, and PM fees. Callers passing `supplyType: "unknown"` with explicit supply-and-install wording or `contractor_installed` confirmation now receive the same supply-and-install routing as `null`.
+
 ### Clarified
 
 - The repeated-line tool is non-billable even on success, but shares the default
