@@ -3,6 +3,10 @@
 Operational guidance for agents using VATBuild. Use VATBuild's returned results;
 do not reconstruct VAT rules from invoice wording, question identifiers or this guide.
 
+VATBuild provides automated UK construction project VAT analysis for informational
+and administrative purposes only, not professional tax, accounting, or legal advice.
+Confirm complex or borderline positions with a qualified VAT adviser or HMRC.
+
 **Transport:** Streamable HTTP (JSON-RPC 2.0)
 
 **Endpoint:** `POST /mcp`

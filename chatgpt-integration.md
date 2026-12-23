@@ -2,6 +2,8 @@
 
 Connect ChatGPT to VATBuild using a remote MCP connection with browser OAuth, where your ChatGPT plan and workspace permit it. This page does not claim VATBuild is already in the public directory.
 
+VATBuild provides automated UK construction project VAT analysis for informational and administrative purposes only — it does not provide professional tax, accounting, or legal advice. Confirm complex or borderline positions with a qualified VAT adviser or HMRC.
+
 ## Connect a custom MCP app
 
 1. Open ChatGPT's app/connector settings and developer-mode custom MCP options, if available. Labels and access vary by plan, workspace policy and provider updates.
